@@ -1,6 +1,6 @@
-# Sentinel Glance – GHL
+# Sentinel Glance
 
-A four-tile, at-a-glance display for GHL aquarium gear on an M5Stack Core2. It reads up to six devices over your local Wi-Fi:
+A four-tile, at-a-glance display for aquarium gear on an M5Stack Core2. This version reads GHL gear; more ecosystems and more display boards are planned (see `docs/DESIGN-layouts-and-targets.md`). It reads up to six devices over your local Wi-Fi:
 
 - **ProfiLux controllers:** ProfiLux Mini, ProfiLux Light Wi-Fi and ProfiLux 4. They share one Wi-Fi protocol.
 - **GHL Master Doser 2.1:** container levels per pump.
@@ -24,7 +24,7 @@ Tested on a ProfiLux Mini (firmware 1.23) and one Master Doser 2.1. The ProfiLux
    - **From source:** plug the Core2 into a Mac or Linux PC and run `./build_and_flash.sh`. The first run installs PlatformIO into `./.venv`.
    - **Prebuilt:** download `sentinel-glance-full.bin` from the latest [release](../../releases/latest) and flash it at address `0x0` with [esptool](https://github.com/espressif/esptool) or the [ESP Web Tool](https://espressif.github.io/esptool-js/). The full image erases saved settings, so use it on a new Core2. To update a Glance that's already set up, use OTA or `build_and_flash.sh`.
    - Once it's running, later versions install over Wi-Fi from the setup page (see Firmware updates).
-2. The Core2 opens a Wi-Fi hotspot, **GHL-Glance-xxxx**. Join it and open **192.168.8.1**.
+2. The Core2 opens a Wi-Fi hotspot, **Glance-xxxx**. Join it and open **192.168.8.1**.
 3. Pick your network and save. It restarts and joins it.
 4. Open `http://<glance-ip>/` (the IP is under Menu → Network & setup) and add your controllers. For each one, set:
    - **Type:** ProfiLux or Doser 2.1.
@@ -157,6 +157,8 @@ Live registers:
 `GET http://<glance-ip>/api/status` returns the tiles, controllers and alarm state as JSON, which is handy for Home Assistant's REST sensor.
 
 `test/codec_test.cpp` checks the ProfiLux frame builder and parser, and the doser decoder. Run it with `g++ -std=c++17 test/codec_test.cpp && ./a.out`.
+
+`test/ghl_api_test.cpp` checks the helpers for GHL's official text API (ProfiLux 4, Mitras): the GET-only allow-list that keeps the Glance read-only, and the reply parser. Run it with `g++ -std=c++17 test/ghl_api_test.cpp && ./a.out`. The API helpers are not wired into the firmware yet.
 
 ## Night mode
 Night mode saves the backlight, the one part that wears from running 24/7. The IPS screen itself doesn't burn in.

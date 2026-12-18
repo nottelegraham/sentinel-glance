@@ -1,0 +1,207 @@
+// Sentinel Glance: Wi-Fi access point, GitHub update, setup web server.
+// Included once by main.cpp. Verbatim move out of main.cpp, no code change: the first step toward separate
+// modules and per-display targets (see docs/DESIGN-layouts-and-targets.md).
+#pragma once
+// Network task: Wi-Fi, setup web server, controller polling
+// ==========================================================================================
+
+static void startAP(bool automatic) {
+  if (apActive) return;
+  WiFi.mode(cfg.ssid[0] ? WIFI_AP_STA : WIFI_AP);
+  WiFi.softAPConfig(AP_IP, AP_IP, IPAddress(255, 255, 255, 0));
+  WiFi.softAP(apName);
+  dns.start(53, "*", AP_IP);
+  apActive = true; apAuto = automatic;
+}
+
+static void stopAP() {
+  if (!apActive) return;
+  dns.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  apActive = false; apAuto = false;
+}
+
+volatile bool apRequest = false;   // set by the UI's "Start setup hotspot" button
+
+// ---------- OTA: GitHub release check and install, verified TLS ----------
+static void otaSetStatus(const char* fmt, ...) {
+  Lock l; va_list ap; va_start(ap, fmt); vsnprintf(otaStatus, sizeof otaStatus, fmt, ap); va_end(ap);
+}
+
+// Reads the latest release's tag and its firmware.bin download URL.
+static void otaCheckGithub() {
+  otaSetStatus("Checking GitHub...");
+  WiFiClientSecure tls; tls.setCACert(OTA_CA_PEM);
+  HTTPClient http;
+  String url = String("https://api.github.com/repos/") + GITHUB_REPO + "/releases/latest";
+  if (!http.begin(tls, url)) { otaSetStatus("Check failed: bad URL"); return; }
+  http.setUserAgent(String("sentinel-glance/") + FW_VERSION);
+  http.addHeader("Accept", "application/vnd.github+json");
+  http.setTimeout(10000);
+  int code = http.GET();
+  if (code != 200) { http.end(); otaSetStatus(code == 404 ? "No release published yet" : "Check failed (HTTP %d)", code); return; }
+  JsonDocument filter;
+  filter["tag_name"] = true;
+  filter["assets"][0]["name"] = true;
+  filter["assets"][0]["browser_download_url"] = true;
+  JsonDocument d;
+  DeserializationError e = deserializeJson(d, http.getStream(), DeserializationOption::Filter(filter));
+  http.end();
+  if (e) { otaSetStatus("Check failed: bad reply"); return; }
+  const char* tag = d["tag_name"] | "";
+  const char* bin = "";
+  for (JsonObject a : d["assets"].as<JsonArray>()) if (strcmp(a["name"] | "", FW_ASSET) == 0) bin = a["browser_download_url"] | "";
+  Lock l;
+  strlcpy(otaLatest, tag, sizeof otaLatest);
+  strlcpy(otaUrl, bin, sizeof otaUrl);
+  if (!bin[0]) snprintf(otaStatus, sizeof otaStatus, "Release %s has no %s", tag, FW_ASSET);
+  else if (versionNewer(tag, FW_VERSION)) snprintf(otaStatus, sizeof otaStatus, "Update %s available", tag);
+  else snprintf(otaStatus, sizeof otaStatus, "Up to date (latest %s)", tag);
+}
+
+static void flushFine();
+static void otaInstallGithub() {
+  char url[200]; { Lock l; strlcpy(url, otaUrl, sizeof url); }
+  if (!url[0]) { otaSetStatus("Check for an update first"); return; }
+  otaSetStatus("Downloading...");
+  WiFiClientSecure tls; tls.setCACert(OTA_CA_PEM);
+  httpUpdate.setFollowRedirects(HTTPC_FORCE_FOLLOW_REDIRECTS);   // github.com → release-assets host
+  httpUpdate.rebootOnUpdate(false);
+  httpUpdate.onProgress([](int cur, int total) { if (total > 0) otaProgress = (int)(cur * 100LL / total); });
+  otaProgress = 0;
+  t_httpUpdate_return r = httpUpdate.update(tls, url);
+  otaProgress = -1;
+  if (r == HTTP_UPDATE_OK) { otaSetStatus("Installed. Restarting..."); flushFine(); delay(1500); ESP.restart(); }
+  otaSetStatus("Update failed: %s", httpUpdate.getLastErrorString().c_str());
+}
+
+static void sendJson(JsonDocument& d, int code = 200) {
+  String s; serializeJson(d, s);
+  server.send(code, "application/json", s);
+}
+
+static void setupWeb() {
+  server.on("/", HTTP_GET, [] { server.send_P(200, "text/html", SETUP_PAGE); });
+  server.on("/api/config", HTTP_GET, [] {
+    JsonDocument d;
+    { Lock l; configToJson(cfg, d, false); }
+    sendJson(d);
+  });
+  server.on("/api/config", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain")) != DeserializationError::Ok) { server.send(400, "text/plain", "bad json"); return; }
+    bool wifiChanged;
+    {
+      Lock l;
+      char oldSsid[33], oldPass[65];
+      bool oldPower = cfg.powerFromBack;
+      TileCfg oldTiles[NUM_TILES]; memcpy(oldTiles, cfg.tile, sizeof oldTiles);
+      strlcpy(oldSsid, cfg.ssid, sizeof oldSsid); strlcpy(oldPass, cfg.pass, sizeof oldPass);
+      configFromJson(cfg, in);
+      wifiChanged = strcmp(oldSsid, cfg.ssid) || strcmp(oldPass, cfg.pass) || oldPower != cfg.powerFromBack;
+      if (cfg.powerFromBack && !oldPower) M5.Power.setExtOutput(false);   // stop driving pin 28 right away
+      for (int t = 0; t < NUM_TILES; t++)   // a tile pointed at a different reading starts a fresh history
+        if (oldTiles[t].device != cfg.tile[t].device || oldTiles[t].preset != cfg.tile[t].preset || oldTiles[t].reg != cfg.tile[t].reg)
+          clearTileHistory(t);
+      saveConfig(cfg);
+    }
+    reconfigure = true;
+    JsonDocument out; out["ok"] = true; out["reboot"] = wifiChanged;
+    sendJson(out);
+    if (wifiChanged) rebootPending = true;
+  });
+  server.on("/api/ota", HTTP_GET, [] {
+    JsonDocument d;
+    { Lock l;
+      d["version"] = FW_VERSION; d["latest"] = otaLatest; d["status"] = otaStatus; d["progress"] = otaProgress;
+      d["available"] = otaLatest[0] && otaUrl[0] && versionNewer(otaLatest, FW_VERSION); d["repo"] = GITHUB_REPO; }
+    sendJson(d);
+  });
+  server.on("/api/ota/check", HTTP_POST, [] { otaCheckReq = true; server.send(202, "application/json", "{\"ok\":true}"); });
+  server.on("/api/ota/install", HTTP_POST, [] { otaInstallReq = true; server.send(202, "application/json", "{\"ok\":true}"); });
+  // Firmware upload from the setup page: multipart POST of a .bin built for this board.
+  server.on("/api/ota/upload", HTTP_POST, [] {
+    bool ok = !Update.hasError();
+    server.send(ok ? 200 : 500, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}");
+    if (ok) { otaSetStatus("Installed. Restarting..."); rebootPending = true; }
+  }, [] {
+    HTTPUpload& u = server.upload();
+    if (u.status == UPLOAD_FILE_START) {
+      otaSetStatus("Receiving %s", u.filename.c_str());
+      if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) otaSetStatus("Update failed: %s", Update.errorString());
+    } else if (u.status == UPLOAD_FILE_WRITE) {
+      if (Update.isRunning() && Update.write(u.buf, u.currentSize) != u.currentSize) otaSetStatus("Update failed: %s", Update.errorString());
+    } else if (u.status == UPLOAD_FILE_END) {
+      if (!Update.end(true)) otaSetStatus("Update failed: %s", Update.errorString());   // checks the image before switching
+      otaProgress = -1;
+    } else if (u.status == UPLOAD_FILE_ABORTED) { Update.abort(); otaProgress = -1; otaSetStatus("Upload aborted"); }
+  });
+  server.on("/api/scan", HTTP_GET, [] {
+    int n = WiFi.scanNetworks();
+    JsonDocument d; JsonArray a = d.to<JsonArray>();
+    for (int i = 0; i < n; i++) {
+      String s = WiFi.SSID(i);
+      if (s.isEmpty()) continue;
+      bool dup = false;
+      for (JsonVariant v : a) if (s == v.as<const char*>()) { dup = true; break; }
+      if (!dup) a.add(s);
+    }
+    WiFi.scanDelete();
+    sendJson(d);
+  });
+  server.on("/api/history.csv", HTTP_GET, [] {   // ?r=7d (1-minute rows) or ?r=90d (15-minute rows)
+    bool coarse = server.arg("r") == "90d";
+    server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+    server.sendHeader("Content-Disposition", coarse ? "attachment; filename=glance_90d.csv" : "attachment; filename=glance_7d.csv");
+    server.send(200, "text/csv", "");
+    String out = "time";
+    { Lock l; for (int t = 0; t < NUM_TILES; t++) { out += ","; out += cfg.tile[t].label; } }
+    out += "\n";
+    int len = coarse ? COARSE_LEN : FINE_LEN;
+    int32_t last; { Lock l; last = coarse ? coarseLast : fineLast; }
+    for (int32_t w = last - len + 1; last >= 0 && w <= last; w++) {
+      float v[NUM_TILES]; bool any = false;
+      { Lock l; for (int t = 0; t < NUM_TILES; t++) { v[t] = ringGet(coarse ? coarseH : fineH, len, last, t, w); any |= !isnan(v[t]); } }
+      if (!any) continue;
+      time_t ts = (time_t)w * (coarse ? 900 : 60);
+      tm lt; localtime_r(&ts, &lt);
+      char b[24]; strftime(b, sizeof b, "%Y-%m-%d %H:%M", &lt);
+      out += b;
+      for (int t = 0; t < NUM_TILES; t++) { out += ","; if (!isnan(v[t])) out += String(v[t], 3); }
+      out += "\n";
+      if (out.length() > 2048) { server.sendContent(out); out = ""; }
+    }
+    if (out.length()) server.sendContent(out);
+    server.sendContent("");
+  });
+  server.on("/api/status", HTTP_GET, [] {   // read-only JSON for Home Assistant or curl
+    JsonDocument d;
+    {
+      Lock l;
+      JsonArray t = d["tiles"].to<JsonArray>();
+      for (int i = 0; i < NUM_TILES; i++) {
+        JsonObject o = t.add<JsonObject>();
+        o["label"] = cfg.tile[i].label;
+        if (tileState[i].valid) o["value"] = tileState[i].value; else o["value"] = nullptr;
+        o["unit"] = tileSpec(cfg.tile[i]).unit;
+      }
+      JsonArray c = d["controllers"].to<JsonArray>();
+      for (int i = 0; i < MAX_DEVICES; i++) {
+        if (!devUsed(cfg.dev[i])) continue;
+        JsonObject o = c.add<JsonObject>();
+        o["name"] = cfg.dev[i].name; o["host"] = cfg.dev[i].host; o["type"] = cfg.dev[i].type == DEV_DOSER ? "doser" : "profilux";
+        o["product"] = dev[i].product;
+        o["online"] = dev[i].everReplied && millis() - dev[i].lastReply < staleMs;
+        o["alarm"] = dev[i].alarm; o["leak"] = dev[i].leak; o["firmware"] = dev[i].firmware;
+      }
+    }
+    sendJson(d);
+  });
+  server.onNotFound([] {
+    if (apActive) { server.sendHeader("Location", "http://192.168.8.1/"); server.send(302, "text/plain", ""); }
+    else server.send(404, "text/plain", "not found");
+  });
+  server.begin();
+}
+

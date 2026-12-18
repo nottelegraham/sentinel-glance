@@ -1,0 +1,277 @@
+// Sentinel Glance: controller identity, polling, doser reads, network task.
+// Included once by main.cpp. Verbatim move out of main.cpp, no code change: the first step toward separate
+// modules and per-display targets (see docs/DESIGN-layouts-and-targets.md).
+#pragma once
+// GET /api_wifi/v1/status → token. Blocking (≤ ~6 s).
+static bool fetchIdentity(int i, const char* host) {
+  HTTPClient http;
+  http.setConnectTimeout(4000);
+  http.setTimeout(5000);
+  String url = String("http://") + host + "/api_wifi/v1/status";
+  if (!http.begin(url)) return false;
+  int code = http.GET();
+  if (code != 200) { http.end(); snprintf(dev[i].status, sizeof dev[i].status, code < 0 ? "no answer" : "status HTTP %d", code); return false; }
+  String body = http.getString();
+  http.end();
+  JsonDocument d;
+  if (deserializeJson(d, body) != DeserializationError::Ok) { strlcpy(dev[i].status, "bad status JSON", 40); return false; }
+  JsonObject cd = d["ConnectedDevice"];
+  const char* mac = cd["MACaddress"] | "";
+  uint32_t serial = cd["Serialnumber"] | 0u;
+  uint8_t tok[8];
+  if (!serial || !ghl::deriveToken(mac, serial, tok)) { strlcpy(dev[i].status, "no MAC/serial", 40); return false; }
+  Lock l;
+  memcpy(dev[i].token, tok, 8);
+  dev[i].product = cd["ProductID"] | -1;
+  dev[i].firmware = cd["FirmwareVersion"] | -1;
+  dev[i].haveToken = true;
+  dev[i].identityAt = millis();
+  strlcpy(dev[i].status, "connecting", 40);
+  return true;
+}
+
+static void onWs(int i, WStype_t type, uint8_t* p, size_t len) {
+  DevState& d = dev[i];
+  switch (type) {
+    case WStype_CONNECTED: { Lock l; d.wsUp = true; d.waiting = false; d.lastRequest = 0; strlcpy(d.status, "connected", 40); } break;
+    case WStype_DISCONNECTED: { Lock l; d.wsUp = false; d.waiting = false; if (d.haveToken) strlcpy(d.status, "reconnecting", 40); } break;
+    case WStype_BIN: {
+      Lock l;
+      uint32_t now = millis();
+      int n = ghl::parseRead(p, len, d.token, [&](uint16_t id, int32_t v) {
+        if (id == ghl::REG_ALARM) d.alarm = v;
+        else if (id == ghl::REG_LEAK) d.leak = v;
+        else if (id == ghl::REG_RSSI) d.rssi = v;
+        for (int t = 0; t < NUM_TILES; t++) {
+          if (cfg.tile[t].device != i) continue;
+          TileSpec s = tileSpec(cfg.tile[t]);
+          if (s.reg == id) { tileState[t].value = v / s.divisor; tileState[t].valid = true; tileState[t].at = now; }
+        }
+      });
+      if (n >= 0) {
+        d.waiting = false; d.lastReply = now; d.everReplied = true; d.backoff = 0;
+        snprintf(d.status, sizeof d.status, "ok");
+      }
+    } break;
+    default: break;
+  }
+}
+
+static void resetDevice(int i) {
+  ws[i].disconnect();
+  Lock l;
+  dev[i].haveToken = false; dev[i].wsUp = false; dev[i].waiting = false; dev[i].nextAttempt = 0; dev[i].backoff = 0;
+  for (int t = 0; t < NUM_TILES; t++) if (cfg.tile[t].device == i) tileState[t] = TileState();
+}
+
+static void pumpDevice(int i) {
+  DevState& d = dev[i];
+  char host[40]; bool enabled;
+  { Lock l; strlcpy(host, cfg.dev[i].host, 40); enabled = cfg.dev[i].enabled && host[0]; }
+  if (!enabled) { if (d.haveToken) resetDevice(i); strlcpy(d.status, "disabled", 40); return; }
+  bool isDoser; { Lock l; isDoser = cfg.dev[i].type == DEV_DOSER; }
+  if (isDoser) { if (d.haveToken) resetDevice(i); return; }   // doser is read on its slot, see readDoser()
+  uint32_t now = millis();
+
+  if (!d.haveToken) {
+    if (now < d.nextAttempt) return;
+    if (fetchIdentity(i, host)) {
+      ws[i].begin(host, 80, "/ws");
+      ws[i].setReconnectInterval(5000);
+    } else {
+      d.nextAttempt = millis() + BACKOFF_MS[min(d.backoff, 4)];
+      d.backoff++;
+    }
+    return;
+  }
+
+  ws[i].loop();
+  now = millis();
+
+  if (d.waiting && now - d.lastRequest > REPLY_TIMEOUT_MS) {       // watchdog: drop and reconnect
+    strlcpy(d.status, "no reply, reconnecting", 40);
+    d.waiting = false;
+    ws[i].disconnect();
+  }
+
+  uint32_t last = d.everReplied ? d.lastReply : d.identityAt;
+  if (now - last > reidentifyMs && now - d.identityAt > reidentifyMs) {   // start over from the status endpoint
+    resetDevice(i);
+    strlcpy(d.status, "re-identifying", 40);
+  }
+}
+
+// One batched read: alarm, leak, and every register a tile on this controller uses.
+static bool sendRead(int i) {
+  DevState& d = dev[i];
+  if (!d.haveToken || !d.wsUp || d.waiting) return false;
+  uint32_t now = millis();
+  {
+    uint16_t regs[2 + NUM_TILES]; uint8_t n = 0;
+    regs[n++] = ghl::REG_ALARM; regs[n++] = ghl::REG_LEAK;
+    {
+      Lock l;
+      for (int t = 0; t < NUM_TILES; t++) {
+        if (cfg.tile[t].device != i || isPumpPreset(cfg.tile[t].preset)) continue;
+        uint16_t r = tileSpec(cfg.tile[t]).reg;
+        bool dup = false;
+        for (int k = 0; k < n; k++) dup |= regs[k] == r;
+        if (!dup) regs[n++] = r;
+      }
+    }
+    uint8_t frame[64];
+    size_t len = ghl::buildRead(d.token, regs, n, frame);
+    ws[i].sendBIN(frame, len);
+    d.waiting = true; d.lastRequest = now;
+  }
+  return true;
+}
+
+// ---------- Doser 2.1: one short TCP connection per pump, read-only ----------
+static bool readDoserPump(const char* host, int pump, int32_t* ml) {
+  const doser::Pump& p = doser::PUMP[pump - 1];
+  for (int attempt = 0; attempt < 2; attempt++) {
+    WiFiClient c;
+    int r = 0;
+    if (c.connect(host, doser::PORT, 3000)) {
+      c.write(p.req, doser::REQ_LEN);
+      uint8_t buf[256]; size_t n = 0;
+      uint32_t t0 = millis();
+      while (millis() - t0 < 3000 && n < sizeof buf) {
+        int a = c.available();
+        if (a > 0) {
+          n += c.read(buf + n, min((size_t)a, sizeof buf - n));
+          r = doser::decode(buf, n, p.field, ml);
+          if (r) break;
+        } else if (!c.connected()) break;
+        else delay(10);
+      }
+      c.stop();
+    }
+    if (r == 1) return true;
+    delay(350);
+  }
+  return false;
+}
+
+// Reads every pump that a tile on this doser shows, then closes. Called on the doser's slot.
+static void readDoser(int i) {
+  char host[40]; int pumps[doser::PUMPS]; int np = 0;
+  {
+    Lock l;
+    strlcpy(host, cfg.dev[i].host, 40);
+    for (int p = 1; p <= doser::PUMPS; p++) {          // pumps shown on the Doser page or on a tile
+      bool want = cfg.dev[i].pump[p - 1].show;
+      for (int t = 0; t < NUM_TILES; t++)
+        want |= cfg.tile[t].device == i && isPumpPreset(cfg.tile[t].preset) && cfg.tile[t].reg == p;
+      if (want) pumps[np++] = p;
+    }
+  }
+  if (!np) { Lock l; strlcpy(dev[i].status, "no pumps selected", 40); return; }
+  int ok = 0;
+  for (int k = 0; k < np; k++) {
+    int32_t ml;
+    if (!readDoserPump(host, pumps[k], &ml)) continue;
+    ok++;
+    Lock l;
+    uint32_t now = millis();
+    PumpState& ps = pumpState[i][pumps[k] - 1];
+    ps.ml = ml; ps.valid = true; ps.at = now;
+    for (int t = 0; t < NUM_TILES; t++) {
+      const TileCfg& c = cfg.tile[t];
+      if (c.device == i && isPumpPreset(c.preset) && c.reg == pumps[k]) {
+        tileState[t].value = ml / tileSpec(c).divisor; tileState[t].valid = true; tileState[t].at = now;
+      }
+    }
+  }
+  Lock l;
+  if (ok) { dev[i].lastReply = millis(); dev[i].everReplied = true; strlcpy(dev[i].status, "ok", 40); }
+  else strlcpy(dev[i].status, "no answer on 10001", 40);
+}
+
+static void netTask(void*) {
+  for (int i = 0; i < MAX_DEVICES; i++)
+    ws[i].onEvent([i](WStype_t type, uint8_t* p, size_t len) { onWs(i, type, p, len); });
+
+  WiFi.persistent(false);
+  WiFi.setSleep(false);
+  WiFi.setAutoReconnect(true);
+
+  char ssid[33], pass[65], tz[48];
+  { Lock l; strlcpy(ssid, cfg.ssid, 33); strlcpy(pass, cfg.pass, 65); strlcpy(tz, cfg.tz, 48); recalcStale(); }
+  if (ssid[0]) { WiFi.mode(WIFI_STA); WiFi.begin(ssid, pass); }
+  else startAP(false);
+  setupWeb();
+  historyBegin();
+
+  uint32_t bootAt = millis(), staSince = 0, lastRtcWrite = 0;
+  bool ntpStarted = false;
+  int slotDev = -1; uint32_t slotStart = 0, nextSlot = 0; bool slotSent = true;
+
+  for (;;) {
+    uint32_t now = millis();
+    if (apActive) dns.processNextRequest();
+    server.handleClient();
+
+    if (rebootPending) { flushFine(); delay(1500); ESP.restart(); }
+    if (apRequest) { apRequest = false; startAP(false); }
+
+    bool up = WiFi.status() == WL_CONNECTED;
+    if (up && !staUp) { staSince = now; snprintf(ipText, sizeof ipText, "%s", WiFi.localIP().toString().c_str()); }
+    staUp = up;
+    if (up) staRssi = WiFi.RSSI();
+
+    // No Wi-Fi 30 s after boot → open the setup hotspot alongside the station
+    if (ssid[0] && !up && !apActive && now - bootAt > 30000) startAP(true);
+    // Auto-opened hotspot closes once Wi-Fi has been up a minute and nobody is on it
+    if (apActive && apAuto && up && now - staSince > 60000 && WiFi.softAPgetStationNum() == 0) stopAP();
+
+    if (up && !ntpStarted) { configTzTime(tz, "pool.ntp.org", "time.nist.gov"); ntpStarted = true; }
+    if (ntpStarted && sntp_get_sync_status() == SNTP_SYNC_STATUS_COMPLETED && now - lastRtcWrite > 3600000UL) {
+      systemToRtc(); lastRtcWrite = now;
+    }
+
+    if (reconfigure) {
+      reconfigure = false;
+      { Lock l; strlcpy(tz, cfg.tz, 48); recalcStale(); }
+      setenv("TZ", tz, 1); tzset();
+      for (int i = 0; i < MAX_DEVICES; i++) resetDevice(i);
+    }
+
+    // OTA: on request from the setup page, and a daily check (first one 2 min after Wi-Fi comes up)
+    static uint32_t nextOtaCheck = 0;
+    if (up && !nextOtaCheck) nextOtaCheck = now + 120000;
+    bool daily; { Lock l; daily = cfg.otaCheck; }
+    if (up && (otaCheckReq || (daily && nextOtaCheck && (int32_t)(now - nextOtaCheck) >= 0))) {
+      otaCheckReq = false; nextOtaCheck = millis() + 86400000UL;
+      otaCheckGithub();
+    }
+    if (up && otaInstallReq) { otaInstallReq = false; otaInstallGithub(); }
+
+    if (up) {
+      for (int i = 0; i < MAX_DEVICES; i++) pumpDevice(i);
+
+      // Slot scheduler: every 30 s hand the turn to the next enabled controller.
+      now = millis();
+      if ((int32_t)(now - nextSlot) >= 0) {
+        int pick = -1;
+        for (int k = 1; k <= MAX_DEVICES; k++) {
+          int c = (slotDev + k + MAX_DEVICES) % MAX_DEVICES;
+          bool en; { Lock l; en = devUsed(cfg.dev[c]); }
+          if (en) { pick = c; break; }
+        }
+        slotDev = pick; slotStart = now; slotSent = pick < 0; nextSlot = now + SLOT_MS;
+      }
+      // Send as soon as the controller's socket is up, within the first 15 s of its slot.
+      if (!slotSent) {
+        bool isDoser; { Lock l; isDoser = cfg.dev[slotDev].type == DEV_DOSER; }
+        if (isDoser) { readDoser(slotDev); slotSent = true; }
+        else if (now - slotStart < SLOT_SEND_WINDOW_MS && sendRead(slotDev)) slotSent = true;
+      }
+    }
+
+    historyTick();   // one point per minute per tile (NaN when there's no fresh reading)
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}
+

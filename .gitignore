@@ -5,3 +5,4 @@
 *.sflash
 secrets.h
 codec_test
+ghl_api_test

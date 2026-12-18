@@ -23,6 +23,8 @@ jobs:
           key: pio-${{ hashFiles('platformio.ini') }}
       - name: Codec tests
         run: g++ -std=c++17 -o codec_test test/codec_test.cpp && ./codec_test
+      - name: GHL API tests
+        run: g++ -std=c++17 -Wall -Wextra -o ghl_api_test test/ghl_api_test.cpp && ./ghl_api_test
       - name: Install PlatformIO
         run: pip install platformio esptool
       - name: Check the tag matches FW_VERSION
