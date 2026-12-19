@@ -231,7 +231,7 @@ static void setupWeb() {
       for (int i = 0; i < MAX_DEVICES; i++) {
         if (!devUsed(cfg.dev[i])) continue;
         JsonObject o = c.add<JsonObject>();
-        o["name"] = cfg.dev[i].name; o["host"] = cfg.dev[i].host; o["type"] = cfg.dev[i].type == DEV_DOSER ? "doser" : "profilux";
+        o["name"] = cfg.dev[i].name; o["host"] = cfg.dev[i].host; o["type"] = cfg.dev[i].type == DEV_DOSER ? "doser" : (cfg.dev[i].type == DEV_GHLAPI ? "ghl-api" : "profilux");
         o["product"] = dev[i].product;
         o["online"] = dev[i].everReplied && millis() - dev[i].lastReply < staleMs;
         o["alarm"] = dev[i].alarm; o["leak"] = dev[i].leak; o["firmware"] = dev[i].firmware;

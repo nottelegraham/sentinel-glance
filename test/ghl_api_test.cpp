@@ -86,6 +86,18 @@ int main() {
   }
   CHECK(ghlapi::parseReply("ACK <\"0123456789012345678901234567890123456789012345678901234567890\">", r) && r.kind == ghlapi::Kind::Text && strlen(r.text) == sizeof r.text - 1, "long text is cut off, not overrun");
 
+  puts("what a reply means");
+  {
+    ghlapi::Reply q;
+    ghlapi::parseReply("ACK <24.4>", q);                 CHECK(ghlapi::classify(q) == ghlapi::Outcome::Value, "number is a value");
+    ghlapi::parseReply("ACK <\"abc\">", q);              CHECK(ghlapi::classify(q) == ghlapi::Outcome::Failed, "text is not a value");
+    ghlapi::parseReply("ACK", q);                        CHECK(ghlapi::classify(q) == ghlapi::Outcome::Failed, "bare ACK is not a value");
+    ghlapi::parseReply("NACK (-105)", q);                CHECK(ghlapi::classify(q) == ghlapi::Outcome::ApiOff, "-105 means the API is off");
+    ghlapi::parseReply("NACK (-101)", q);                CHECK(ghlapi::classify(q) == ghlapi::Outcome::Failed, "-101 fails one value only");
+    ghlapi::parseReply("client #3", q);                  CHECK(ghlapi::classify(q) == ghlapi::Outcome::Ignore, "greeting is ignored");
+    ghlapi::parseReply("garbage", q);                    CHECK(ghlapi::classify(q) == ghlapi::Outcome::Ignore, "unknown line is ignored");
+  }
+
   puts("nack text");
   CHECK(!strcmp(ghlapi::nackText(-105), "GHL API is off on this controller"), "-105 message");
   CHECK(ghlapi::nackText(-3)[0] != 0 && ghlapi::nackText(-999)[0] != 0, "every code has a message");

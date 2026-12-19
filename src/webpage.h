@@ -68,7 +68,7 @@ const PRESETS={0:"pH (Mini sensor 1)",1:"Temperature °F (Mini sensor 2)",2:"Tem
 const bits=m=>{const a=[];for(let b=0;b<32;b++)if(m&(1<<b))a.push(b+1);return a.join(",")};
 const mask=s=>String(s).split(/[ ,]+/).map(Number).filter(n=>n>=1&&n<=32).reduce((m,n)=>m|(1<<(n-1)),0)>>>0;
 function devHtml(d,i){return `<div class="tile"><div class="head"><b>Controller ${i+1}</b><button class="danger small" type="button" data-rm="${i}">Remove</button></div><div class="row3">
-<div><label>Type</label><select data-d="${i}" data-k="type" data-n><option value="0" ${d.type==0?"selected":""}>ProfiLux (Mini / Light / 4)</option><option value="1" ${d.type==1?"selected":""}>Doser 2.1 (port 10001)</option></select></div>
+<div><label>Type</label><select data-d="${i}" data-k="type" data-n><option value="0" ${d.type==0?"selected":""}>ProfiLux (Mini / Light / 4)</option><option value="1" ${d.type==1?"selected":""}>Doser 2.1 (port 10001)</option><option value="2" ${d.type==2?"selected":""}>ProfiLux 4 / Mitras (GHL API, values set in the layout editor)</option></select></div>
 <div><label>Name</label><input data-d="${i}" data-k="name" value="${esc(d.name)}" maxlength="15"></div>
 <div><label>IP address</label><input data-d="${i}" data-k="host" value="${esc(d.host)}" placeholder="192.168.1.50"></div></div>
 <span class="chk"><input type="checkbox" data-d="${i}" data-k="enabled" ${d.enabled?"checked":""}>Enabled</span></div>`}

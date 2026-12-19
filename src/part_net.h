@@ -65,7 +65,97 @@ static void onWs(int i, WStype_t type, uint8_t* p, size_t len) {
   }
 }
 
+// ---------- GHL API devices (ProfiLux 4, Mitras): one text GET at a time over ws://host/ghl-api/ ----------
+// Read-only. Every command comes from ghlapi::buildGet(), which only builds allow-listed GETs.
+WebSocketsClient wsApi[MAX_DEVICES];
+struct ApiRun {
+  bool started = false, up = false, waiting = false;
+  int inflight = -1;      // layout source awaited
+  int next = -1;          // layout source to ask next, -1 = idle until the next cycle
+  uint32_t sentAt = 0, cycleAt = 0;
+  int timeouts = 0;
+};
+ApiRun apiRun[MAX_DEVICES];
+constexpr uint32_t API_CYCLE_MS = 15000, API_REPLY_MS = 5000;
+
+// Next layout source of kind api on device i after `from`, or -1. Caller holds the lock.
+static int nextApiSource(int i, int from) {
+  for (int k = from + 1; k < lay.nSources; k++)
+    if (lay.src[k].kind == layout::K_API && devIndexFromId(lay.src[k].device) == i) return k;
+  return -1;
+}
+
+static void onWsApi(int i, WStype_t type, uint8_t* p, size_t len) {
+  ApiRun& a = apiRun[i];
+  switch (type) {
+    case WStype_CONNECTED: { a.up = true; a.waiting = false; a.next = -1; a.cycleAt = 0; a.timeouts = 0; Lock l; strlcpy(dev[i].status, "connected", 40); } break;
+    case WStype_DISCONNECTED: { a.up = false; a.waiting = false; Lock l; if (a.started) strlcpy(dev[i].status, "reconnecting", 40); } break;
+    case WStype_TEXT: {
+      char line[100];
+      if (len == 0 || len >= sizeof line) break;
+      memcpy(line, p, len); line[len] = 0;
+      ghlapi::Reply r;
+      ghlapi::parseReply(line, r);
+      ghlapi::Outcome o = ghlapi::classify(r);
+      if (o == ghlapi::Outcome::Ignore || !a.waiting) break;
+      Lock l;
+      uint32_t now = millis();
+      int k = a.inflight;
+      if (o == ghlapi::Outcome::Value) {
+        if (k >= 0 && k < lay.nSources) { srcState[k].raw = r.num; srcState[k].valid = true; srcState[k].at = now; }
+        dev[i].lastReply = now; dev[i].everReplied = true; dev[i].backoff = 0; strlcpy(dev[i].status, "ok", 40);
+      } else if (o == ghlapi::Outcome::ApiOff) {
+        if (k >= 0 && k < lay.nSources) srcState[k].valid = false;
+        snprintf(dev[i].status, sizeof dev[i].status, "%s", ghlapi::nackText(-105));
+      } else {   // this one value failed; the controller itself answered
+        if (k >= 0 && k < lay.nSources) srcState[k].valid = false;
+        dev[i].lastReply = now; dev[i].everReplied = true;
+        snprintf(dev[i].status, sizeof dev[i].status, "%s", r.kind == ghlapi::Kind::Nack ? ghlapi::nackText(r.code) : "unexpected reply");
+      }
+      a.waiting = false; a.timeouts = 0;
+      a.next = nextApiSource(i, k);
+    } break;
+    default: break;
+  }
+}
+
+static void apiDevice(int i) {
+  ApiRun& a = apiRun[i];
+  char host[40]; bool want;
+  { Lock l; strlcpy(host, cfg.dev[i].host, 40); want = devUsed(cfg.dev[i]) && cfg.dev[i].type == DEV_GHLAPI; }
+  if (!want) { if (a.started) { wsApi[i].disconnect(); a = ApiRun(); } return; }
+  if (!a.started) {
+    wsApi[i].begin(host, 80, ghlapi::WS_PATH);
+    wsApi[i].setReconnectInterval(5000);
+    a.started = true;
+    Lock l; strlcpy(dev[i].status, "connecting", 40);
+  }
+  wsApi[i].loop();
+  if (!a.up) return;
+  uint32_t now = millis();
+  if (a.waiting && now - a.sentAt > API_REPLY_MS) {
+    a.waiting = false; a.next = -1; a.timeouts++;
+    { Lock l; strlcpy(dev[i].status, "no reply", 40); if (a.inflight >= 0 && a.inflight < lay.nSources) srcState[a.inflight].valid = false; }
+    if (a.timeouts >= 3) { a.timeouts = 0; wsApi[i].disconnect(); }   // reconnects by itself
+    return;
+  }
+  if (a.waiting) return;
+  char cmd[64] = "";
+  int k = -1;
+  {
+    Lock l;
+    if (a.next < 0 && layoutActive && (a.cycleAt == 0 || now - a.cycleAt >= API_CYCLE_MS)) { a.next = nextApiSource(i, -1); a.cycleAt = now; }
+    k = a.next;
+    if (k >= 0 && (!layoutActive || k >= lay.nSources || !ghlapi::buildGet(lay.src[k].path, cmd, sizeof cmd))) { a.next = k >= 0 && k < lay.nSources ? nextApiSource(i, k) : -1; k = -1; }
+  }
+  if (k < 0) return;
+  wsApi[i].sendTXT(cmd);
+  a.inflight = k; a.waiting = true; a.sentAt = now; a.next = -1;
+}
+
 static void resetDevice(int i) {
+  wsApi[i].disconnect();
+  apiRun[i] = ApiRun();
   ws[i].disconnect();
   Lock l;
   dev[i].haveToken = false; dev[i].wsUp = false; dev[i].waiting = false; dev[i].nextAttempt = 0; dev[i].backoff = 0;
@@ -79,8 +169,8 @@ static void pumpDevice(int i) {
   char host[40]; bool enabled;
   { Lock l; strlcpy(host, cfg.dev[i].host, 40); enabled = cfg.dev[i].enabled && host[0]; }
   if (!enabled) { if (d.haveToken) resetDevice(i); strlcpy(d.status, "disabled", 40); return; }
-  bool isDoser; { Lock l; isDoser = cfg.dev[i].type == DEV_DOSER; }
-  if (isDoser) { if (d.haveToken) resetDevice(i); return; }   // doser is read on its slot, see readDoser()
+  bool isDoser, isApi; { Lock l; isDoser = cfg.dev[i].type == DEV_DOSER; isApi = cfg.dev[i].type == DEV_GHLAPI; }
+  if (isDoser || isApi) { if (d.haveToken) resetDevice(i); return; }   // doser: see readDoser(); GHL API: see apiDevice()
   uint32_t now = millis();
 
   if (!d.haveToken) {
@@ -221,7 +311,10 @@ static void readDoser(int i) {
 
 static void netTask(void*) {
   for (int i = 0; i < MAX_DEVICES; i++)
+  {
     ws[i].onEvent([i](WStype_t type, uint8_t* p, size_t len) { onWs(i, type, p, len); });
+    wsApi[i].onEvent([i](WStype_t type, uint8_t* p, size_t len) { onWsApi(i, type, p, len); });
+  }
 
   WiFi.persistent(false);
   WiFi.setSleep(false);
@@ -280,7 +373,7 @@ static void netTask(void*) {
     if (up && otaInstallReq) { otaInstallReq = false; otaInstallGithub(); }
 
     if (up) {
-      for (int i = 0; i < MAX_DEVICES; i++) pumpDevice(i);
+      for (int i = 0; i < MAX_DEVICES; i++) { pumpDevice(i); apiDevice(i); }
 
       // Slot scheduler: every 30 s hand the turn to the next enabled controller.
       now = millis();
@@ -288,7 +381,7 @@ static void netTask(void*) {
         int pick = -1;
         for (int k = 1; k <= MAX_DEVICES; k++) {
           int c = (slotDev + k + MAX_DEVICES) % MAX_DEVICES;
-          bool en; { Lock l; en = devUsed(cfg.dev[c]); }
+          bool en; { Lock l; en = devUsed(cfg.dev[c]) && cfg.dev[c].type != DEV_GHLAPI; }
           if (en) { pick = c; break; }
         }
         slotDev = pick; slotStart = now; slotSent = pick < 0; nextSlot = now + SLOT_MS;

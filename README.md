@@ -154,11 +154,18 @@ Live registers:
 - Reconnect backoff 2/5/10/15/30 s.
 - Full re-identify after 2 minutes past offline.
 
-`GET http://<glance-ip>/api/status` returns the tiles, controllers and alarm state as JSON, which is handy for Home Assistant's REST sensor.
+`GET http://<glance-ip>/api/status` returns the tiles, controllers and alarm state as JSON for scripts and monitoring. The Glance itself never needs Home Assistant.
 
 `test/codec_test.cpp` checks the ProfiLux frame builder and parser, and the doser decoder. Run it with `g++ -std=c++17 test/codec_test.cpp && ./a.out`.
 
-`test/ghl_api_test.cpp` checks the helpers for GHL's official text API (ProfiLux 4, Mitras): the GET-only allow-list that keeps the Glance read-only, and the reply parser. Run it with `g++ -std=c++17 test/ghl_api_test.cpp && ./a.out`. The API helpers are not wired into the firmware yet.
+`test/ghl_api_test.cpp` checks the helpers for GHL's official text API (ProfiLux 4, Mitras): the GET-only allow-list that keeps the Glance read-only, the reply parser and how replies are classified. Run it with `g++ -std=c++17 test/ghl_api_test.cpp && ./a.out`.
+
+
+## Layout editor and ProfiLux 4 / Mitras (GHL API)
+
+Open `http://<glance-ip>/editor` (or `192.168.8.1/editor` on the setup hotspot) to choose what the Core2 shows. Until you save a layout the Glance keeps its original home screen. In the editor you add values (a controller register, a doser pump or a GHL API value), place them as tiles on a grid, add more screens, and save. "Go back to the original home screen" on the System tab removes the saved layout.
+
+A ProfiLux 4 or Mitras LX7/LX8 is added on the setup page with type "ProfiLux 4 / Mitras (GHL API)". Switch the GHL API on in the controller first (it is off by default and is switched off again by a firmware update). The Glance then opens `ws://<controller>/ghl-api/`, asks for each value in the layout one at a time every 15 seconds, and only ever sends allow-listed GET commands. Add the values as "GHL API value" in the editor, for example `SENSOR[0] ACTVALUE`.
 
 ## Night mode
 Night mode saves the backlight, the one part that wears from running 24/7. The IPS screen itself doesn't burn in.

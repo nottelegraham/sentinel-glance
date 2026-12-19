@@ -205,6 +205,19 @@ inline bool parseReply(const char* line, Reply& r) {
   return false;
 }
 
+// What a reply means for a GET that asked for a number.
+//   Value  : a number, store it.            Failed : the device answered but not with a usable number.
+//   ApiOff : NACK -105, the API switch is off on the controller.   Ignore : greeting or noise, keep waiting.
+enum class Outcome : uint8_t { Ignore, Value, Failed, ApiOff };
+inline Outcome classify(const Reply& r) {
+  switch (r.kind) {
+    case Kind::Number: return Outcome::Value;
+    case Kind::Ack: case Kind::Text: return Outcome::Failed;
+    case Kind::Nack: return r.code == -105 ? Outcome::ApiOff : Outcome::Failed;
+    default: return Outcome::Ignore;
+  }
+}
+
 // Short human text for the device screen and the web app.
 inline const char* nackText(int code) {
   switch (code) {

@@ -11,7 +11,7 @@ constexpr int NUM_PUMPS = 6;
 // P_SENSOR: ProfiLux sensor N (reg = N) read from its live value at 10000 + 8 (N - 1).
 enum Preset : uint8_t { P_PH = 0, P_TEMP_F, P_TEMP_C, P_RSSI, P_CUSTOM, P_PUMP_ML, P_PUMP_L, P_PUMP_PCT, P_SENSOR };
 // DEV_PROFILUX covers the ProfiLux Mini, ProfiLux Light Wi-Fi and ProfiLux 4: same Wi-Fi WebSocket protocol.
-enum DevType : uint8_t { DEV_PROFILUX = 0, DEV_DOSER = 1 };
+enum DevType : uint8_t { DEV_PROFILUX = 0, DEV_DOSER = 1, DEV_GHLAPI = 2 };   // GHLAPI: ProfiLux 4 / Mitras LX over the official GHL API
 
 inline bool isPumpPreset(uint8_t p) { return p == P_PUMP_ML || p == P_PUMP_L || p == P_PUMP_PCT; }
 
@@ -186,7 +186,7 @@ inline void configFromJson(Config& c, JsonDocument& d) {
     JsonObject o = devs[i];
     str(o["name"], c.dev[i].name, 16); str(o["host"], c.dev[i].host, 40);
     if (o["enabled"].is<bool>()) c.dev[i].enabled = o["enabled"];
-    if (!o["type"].isNull()) c.dev[i].type = constrain(o["type"].as<int>(), 0, 1);
+    if (!o["type"].isNull()) c.dev[i].type = constrain(o["type"].as<int>(), 0, 2);
     if (o["pumps"].is<JsonArray>()) pumpsFromJson(c.dev[i], o["pumps"]);
   }
   if (d["pumps"].is<JsonArray>())   // settings from v0.4 kept one pump list at the top level: give it to the first doser
