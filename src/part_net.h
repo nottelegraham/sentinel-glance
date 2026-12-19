@@ -47,6 +47,14 @@ static void onWs(int i, WStype_t type, uint8_t* p, size_t len) {
           TileSpec s = tileSpec(cfg.tile[t]);
           if (s.reg == id) { tileState[t].value = v / s.divisor; tileState[t].valid = true; tileState[t].at = now; }
         }
+        if (layoutActive) {
+          for (int k = 0; k < lay.nSources; k++) {
+            const layout::Source& ls = lay.src[k];
+            if (ls.kind == layout::K_REG && ls.reg == id && devIndexFromId(ls.device) == i) {
+              srcState[k].raw = v; srcState[k].valid = true; srcState[k].at = now;
+            }
+          }
+        }
       });
       if (n >= 0) {
         d.waiting = false; d.lastReply = now; d.everReplied = true; d.backoff = 0;
@@ -62,6 +70,8 @@ static void resetDevice(int i) {
   Lock l;
   dev[i].haveToken = false; dev[i].wsUp = false; dev[i].waiting = false; dev[i].nextAttempt = 0; dev[i].backoff = 0;
   for (int t = 0; t < NUM_TILES; t++) if (cfg.tile[t].device == i) tileState[t] = TileState();
+  for (int k = 0; k < layout::MAX_SOURCES; k++)
+    if (k < lay.nSources && devIndexFromId(lay.src[k].device) == i) srcState[k] = SrcState();
 }
 
 static void pumpDevice(int i) {
@@ -107,7 +117,7 @@ static bool sendRead(int i) {
   if (!d.haveToken || !d.wsUp || d.waiting) return false;
   uint32_t now = millis();
   {
-    uint16_t regs[2 + NUM_TILES]; uint8_t n = 0;
+    uint16_t regs[2 + NUM_TILES + layout::MAX_SOURCES]; uint8_t n = 0;
     regs[n++] = ghl::REG_ALARM; regs[n++] = ghl::REG_LEAK;
     {
       Lock l;
@@ -118,8 +128,17 @@ static bool sendRead(int i) {
         for (int k = 0; k < n; k++) dup |= regs[k] == r;
         if (!dup) regs[n++] = r;
       }
+      if (layoutActive) {
+        for (int k = 0; k < lay.nSources; k++) {
+          const layout::Source& ls = lay.src[k];
+          if (ls.kind != layout::K_REG || devIndexFromId(ls.device) != i) continue;
+          bool dup = false;
+          for (int q = 0; q < n; q++) dup |= regs[q] == ls.reg;
+          if (!dup) regs[n++] = ls.reg;
+        }
+      }
     }
-    uint8_t frame[64];
+    uint8_t frame[96];
     size_t len = ghl::buildRead(d.token, regs, n, frame);
     ws[i].sendBIN(frame, len);
     d.waiting = true; d.lastRequest = now;
@@ -164,6 +183,9 @@ static void readDoser(int i) {
       bool want = cfg.dev[i].pump[p - 1].show;
       for (int t = 0; t < NUM_TILES; t++)
         want |= cfg.tile[t].device == i && isPumpPreset(cfg.tile[t].preset) && cfg.tile[t].reg == p;
+      if (layoutActive)
+        for (int k = 0; k < lay.nSources; k++)
+          want |= lay.src[k].kind == layout::K_PUMP && lay.src[k].pump == p && devIndexFromId(lay.src[k].device) == i;
       if (want) pumps[np++] = p;
     }
   }
@@ -177,6 +199,14 @@ static void readDoser(int i) {
     uint32_t now = millis();
     PumpState& ps = pumpState[i][pumps[k] - 1];
     ps.ml = ml; ps.valid = true; ps.at = now;
+    if (layoutActive) {
+      for (int q = 0; q < lay.nSources; q++) {
+        const layout::Source& ls = lay.src[q];
+        if (ls.kind == layout::K_PUMP && ls.pump == pumps[k] && devIndexFromId(ls.device) == i) {
+          srcState[q].raw = ml; srcState[q].valid = true; srcState[q].at = now;
+        }
+      }
+    }
     for (int t = 0; t < NUM_TILES; t++) {
       const TileCfg& c = cfg.tile[t];
       if (c.device == i && isPumpPreset(c.preset) && c.reg == pumps[k]) {
@@ -203,6 +233,7 @@ static void netTask(void*) {
   else startAP(false);
   setupWeb();
   historyBegin();
+  layoutBegin();
 
   uint32_t bootAt = millis(), staSince = 0, lastRtcWrite = 0;
   bool ntpStarted = false;

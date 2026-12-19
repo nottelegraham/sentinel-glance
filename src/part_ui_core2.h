@@ -29,12 +29,24 @@ int doserCount = 0;  // enabled dosers; the Doser page lists their shown pumps
 int homePage = 0;    // 0 = tiles, 1 = doser
 uint32_t pageAt = 0, touchAt = 0;
 
+// saved layout: the UI's own copy, refreshed only when the layout changes
+layout::Layout uiLay;
+uint32_t uiLayVer = 0;
+bool uiLayActive = false;
+SrcState ss[layout::MAX_SOURCES];
+layout::Status layStat[layout::MAX_SOURCES];
+int layScreen = 0;
+uint32_t layScreenAt = 0;
+
 static void takeSnapshot() {
   Lock l;
   sc = cfg;
   for (int i = 0; i < MAX_DEVICES; i++) sd[i] = dev[i];
   for (int i = 0; i < NUM_TILES; i++) st[i] = tileState[i];
   memcpy(sp, pumpState, sizeof sp);
+  uiLayActive = layoutActive;
+  if (layVersion != uiLayVer) { uiLay = lay; uiLayVer = layVersion; }
+  memcpy(ss, srcState, sizeof ss);
 }
 
 static void addAlarm(bool offline, const char* fmt, ...) {
@@ -83,6 +95,7 @@ static void evaluateAlarms() {
     }
   }
   for (int t = 0; t < NUM_TILES; t++) {
+    if (uiLayActive) { tileAlarm[t] = false; continue; }   // a saved layout decides its own alarms, below
     const TileCfg& c = sc.tile[t];
     const DevState& d = sd[c.device];
     bool fresh = st[t].valid && now - st[t].at < staleMs;
@@ -94,6 +107,18 @@ static void evaluateAlarms() {
     if (lim) {
       TileSpec s = tileSpec(c);
       addAlarm(false, "%s out of range: %.*f", c.label, s.decimals, st[t].value);
+    }
+  }
+  if (uiLayActive) {
+    for (int i = 0; i < uiLay.nSources; i++) {
+      const layout::Source& ls = uiLay.src[i];
+      int di = devIndexFromId(ls.device);
+      bool have = ss[i].valid;
+      uint32_t age = have ? (now - ss[i].at) / 1000 : 0;
+      uint32_t mask = di >= 0 ? (uint32_t)sd[di].alarm : 0;
+      layStat[i] = layout::statusFor(ls, have, ss[i].raw, mask, age);
+      if (layout::isAlarm(layStat[i]))
+        addAlarm(false, "%s: %s", ls.label, layStat[i] == layout::ST_LOW ? "low" : (layStat[i] == layout::ST_HIGH ? "high" : "alarm"));
     }
   }
   // keep alarms ahead of offline notices in the list
@@ -231,6 +256,82 @@ static void drawHomeGraph() {
   text("now", gx + gw, by, &fonts::Font0, COL_MUTE, middle_right);
 }
 
+// ---------- saved layout: drawn from the grid, one cell is 40 px wide and 33 px tall (6 rows under the header) ----------
+static void drawLayoutHome() {
+  const int top = 40;
+  const int n = uiLay.nScreens;
+  uint32_t nowMs = millis();
+  if (layScreen >= n) layScreen = 0;
+  if (n > 1 && uiLay.rotateSec && screen == HOME && nowMs - touchAt > 60000 && nowMs - layScreenAt >= uiLay.rotateSec * 1000UL) {
+    layScreen = (layScreen + 1) % n; layScreenAt = nowMs;
+  }
+  if (n > 1) for (int k = 0; k < n && k < layout::MAX_SCREENS; k++) cv.fillCircle(160 - (n - 1) * 8 + k * 16, 33, 3, C(k == layScreen ? COL_ACC : COL_LINE));
+
+  const layout::Screen& scr = uiLay.scr[layScreen];
+  constexpr int P = layout::CORE2;
+  for (int k = 0; k < scr.n[P]; k++) {
+    const layout::Widget& w = scr.w[P][k];
+    int x = w.x * layout::CELL_PX + 2, y = top + w.y * 200 / 6 + 2;
+    int wd = w.w * layout::CELL_PX - 4, ht = top + (w.y + w.h) * 200 / 6 - y - 2;
+    int cx = x + wd / 2, cy = y + ht / 2;
+    uint32_t accent = w.color ? w.color : COL_ACC;
+    bool hasSrc = layout::widgetNeedsSource(w.type) && w.src >= 0 && w.src < uiLay.nSources;
+    const layout::Source* ls = hasSrc ? &uiLay.src[w.src] : nullptr;
+    layout::Status stt = hasSrc ? layStat[w.src] : layout::ST_OK;
+    bool bad = layout::isAlarm(stt);
+    bool dim = stt == layout::ST_STALE || stt == layout::ST_NODATA;
+    uint32_t ink = bad ? 0xFFFFFF : (dim ? COL_MUTE : COL_INK);
+    uint32_t sub = bad ? 0xFFE3E0 : COL_MUTE;
+
+    if (w.type == layout::W_NUMBER || w.type == layout::W_SPARK) {
+      cv.fillRoundRect(x, y, wd, ht, 8, C(bad ? COL_RED : (dim ? COL_LINE : accent)));
+      cv.fillRoundRect(x, y + 4, wd, ht - 4, 8, C(bad ? COL_RED : COL_CARD));
+      cv.fillRect(x, y + 4, wd, 8, C(bad ? COL_RED : COL_CARD));
+      if (!ls) continue;
+      bool big = ht >= 80 && wd >= 120, mid = !big && ht >= 52 && wd >= 90;
+      if (ht >= 52) text(ls->label, x + 8, y + 10, &fonts::FreeSans9pt7b, sub, top_left);
+      char val[16];
+      layout::formatValue(*ls, ss[w.src].valid, ss[w.src].raw, val, sizeof val);
+      if (w.type == layout::W_SPARK) { if (ht >= 52) text("graph: coming soon", cx, y + ht - 8, &fonts::Font0, sub, bottom_center); }
+      const lgfx::IFont* vf = big ? (const lgfx::IFont*)&fonts::FreeSansBold24pt7b : (mid ? (const lgfx::IFont*)&fonts::FreeSansBold18pt7b : (const lgfx::IFont*)&fonts::FreeSansBold12pt7b);
+      drawValue(val, ls->unit, cx, ht >= 52 ? y + ht * 11 / 20 : cy, vf, &fonts::FreeSansBold9pt7b, ink);
+      if (ht >= 70) {
+        const char* foot = stt == layout::ST_LOW ? "LOW" : (stt == layout::ST_HIGH ? "HIGH" : (stt == layout::ST_ALARM ? "ALARM" : (stt == layout::ST_STALE ? "old reading" : (stt == layout::ST_NODATA ? "no data" : ""))));
+        if (foot[0] && w.type != layout::W_SPARK) text(foot, x + 8, y + ht - 6, &fonts::Font2, sub, bottom_left);
+      }
+    } else if (w.type == layout::W_DOT) {
+      cv.fillRoundRect(x, y, wd, ht, 8, C(COL_CARD));
+      uint32_t dc = bad ? COL_RED : (dim ? COL_MUTE : 0x1E9E57);
+      int r = min(wd, ht) / 3;
+      if (wd >= 2 * layout::CELL_PX && ls) { cv.fillCircle(x + 6 + r, cy, r, C(dc)); text(ls->label, x + 12 + 2 * r, cy, &fonts::FreeSans9pt7b, COL_INK, middle_left); }
+      else cv.fillCircle(cx, cy, r, C(dc));
+    } else if (w.type == layout::W_BAR) {
+      cv.fillRoundRect(x, y, wd, ht, 8, C(bad ? COL_RED : COL_CARD));
+      if (!ls) continue;
+      float f = layout::barFraction(*ls, ss[w.src].valid, ss[w.src].raw);
+      int bh = min(14, ht / 3), bw = wd - 16, by = y + ht - bh - 8;
+      if (ht >= 40) text(ls->label, x + 8, y + 6, &fonts::FreeSans9pt7b, sub, top_left);
+      else { bh = min(12, ht - 8); by = cy - bh / 2; bw = wd - 16; }
+      cv.fillRoundRect(x + 8, by, bw, bh, bh / 2, C(bad ? 0xF4A9A3 : COL_LINE));
+      int fw = (int)(f * bw);
+      if (fw > 0) cv.fillRoundRect(x + 8, by, max(fw, bh), bh, bh / 2, C(bad ? 0xFFFFFF : (f < 0.25f ? COL_AMBER : accent)));
+    } else if (w.type == layout::W_ALARMS) {
+      bool any = alarmCount > 0;
+      cv.fillRoundRect(x, y, wd, ht, 8, C(any ? COL_RED : COL_CARD));
+      char b[24];
+      if (any) snprintf(b, sizeof b, "%d alarm%s", alarmCount, alarmCount == 1 ? "" : "s"); else snprintf(b, sizeof b, offlineCount ? "%d offline" : "All OK", offlineCount);
+      text(b, cx, cy, &fonts::FreeSansBold12pt7b, any ? 0xFFFFFF : (offlineCount ? COL_AMBER : 0x1E9E57), middle_center);
+    } else if (w.type == layout::W_CLOCK) {
+      cv.fillRoundRect(x, y, wd, ht, 8, C(COL_CARD));
+      drawClock(cx, cy, middle_center, ht >= 60 ? &fonts::FreeSansBold18pt7b : &fonts::FreeSansBold12pt7b, COL_INK);
+    } else if (w.type == layout::W_TEXT) {
+      cv.fillRoundRect(x, y, wd, ht, 8, C(COL_CARD));
+      text(w.text, cx, cy, &fonts::FreeSansBold9pt7b, COL_INK, middle_center);
+    }
+  }
+  if (!scr.n[P]) text("Empty screen. Add tiles at http://<glance-ip>/editor", 160, 140, &fonts::FreeSans9pt7b, COL_MUTE, middle_center);
+}
+
 static void drawHome() {
   cv.fillRect(0, 0, 320, 38, C(COL_CARD));
   cv.drawFastHLine(0, 38, 320, C(COL_LINE));
@@ -244,6 +345,7 @@ static void drawHome() {
   }
   if (!staUp) text(apActive ? "Setup hotspot on" : "No Wi-Fi", 160, 19, &fonts::FreeSansBold9pt7b, COL_RED, middle_center);
   drawClock(310, 19, middle_right, &fonts::FreeSansBold12pt7b, COL_INK);
+  if (uiLayActive && uiLay.nScreens) { drawLayoutHome(); return; }
   if (doserCount) {                                   // page dots
     for (int k = 0; k < 2; k++) cv.fillCircle(152 + k * 16, 33, 3, C(k == homePage ? COL_ACC : COL_LINE));
   }
@@ -592,6 +694,12 @@ static void tap(int x, int y) {
   bool backHit = x < 40 && y < 38;
   switch (screen) {
     case HOME:
+      if (uiLayActive && uiLay.nScreens) {
+        if (y < 38 && x < 44) screen = MENU;
+        else if (y < 38 && x < 96) { alarmsFrom = HOME; screen = ALARMS; }
+        else if (uiLay.nScreens > 1) { layScreen = (layScreen + 1) % uiLay.nScreens; layScreenAt = millis(); }
+        break;
+      }
       if (y < 38 && x < 44) screen = MENU;
       else if (y < 38 && x < 96) { alarmsFrom = HOME; screen = ALARMS; }
       else if (y < 38 && x > 130 && x < 190 && doserCount) { homePage ^= 1; pageAt = millis(); }   // page dots

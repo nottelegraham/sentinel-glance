@@ -175,6 +175,47 @@ static void setupWeb() {
     if (out.length()) server.sendContent(out);
     server.sendContent("");
   });
+  // ---- screen layout (the web editor at /editor reads and writes these) ----
+  server.on("/editor", HTTP_GET, [] { server.send_P(200, "text/html", EDITOR_PAGE); });
+  server.on("/api/layout", HTTP_GET, [] {
+    layout::Layout* n = new layout::Layout();
+    bool active = layoutActive;
+    if (active) { Lock l; *n = lay; } else layoutFromTiles(*n);
+    JsonDocument d; layout::toJson(*n, d);
+    delete n;
+    server.sendHeader("X-Layout-Active", active ? "1" : "0");
+    sendJson(d);
+  });
+  server.on("/api/layout", HTTP_POST, [] {
+    JsonDocument in;
+    if (deserializeJson(in, server.arg("plain")) != DeserializationError::Ok) { server.send(400, "application/json", "{\"ok\":false,\"error\":\"bad JSON\"}"); return; }
+    char err[96] = "";
+    JsonDocument out;
+    bool ok = layoutSet(in.as<JsonVariantConst>(), err, sizeof err);
+    out["ok"] = ok;
+    if (!ok) out["error"] = err;
+    sendJson(out, ok ? 200 : 400);
+  });
+  server.on("/api/layout/reset", HTTP_POST, [] { layoutReset(); server.send(200, "application/json", "{\"ok\":true}"); });
+  server.on("/api/layout/live", HTTP_GET, [] {   // what each source reads right now, for the editor's preview
+    static const char* STAT[] = {"ok", "low", "high", "alarm", "stale", "nodata"};
+    JsonDocument d; JsonArray a = d["sources"].to<JsonArray>();
+    {
+      Lock l;
+      uint32_t now = millis();
+      for (int i = 0; layoutActive && i < lay.nSources; i++) {
+        const layout::Source& s = lay.src[i];
+        int di = devIndexFromId(s.device);
+        bool have = srcState[i].valid;
+        char v[16]; layout::formatValue(s, have, srcState[i].raw, v, sizeof v);
+        layout::Status st = layout::statusFor(s, have, srcState[i].raw, di >= 0 ? (uint32_t)dev[di].alarm : 0, have ? (now - srcState[i].at) / 1000 : 0);
+        JsonObject o = a.add<JsonObject>();
+        o["id"] = s.id; o["value"] = v; o["status"] = STAT[st];
+      }
+    }
+    d["active"] = layoutActive;
+    sendJson(d);
+  });
   server.on("/api/status", HTTP_GET, [] {   // read-only JSON for Home Assistant or curl
     JsonDocument d;
     {

@@ -167,8 +167,8 @@ Everyday setup is a wizard. The layout editor (section 8) sits behind a "Customi
 | Ecosystem | Driver status |
 |---|---|
 | GHL | Mini/Light and Doser 2.1 exist. ProfiLux 4 / Mitras via the official API: planned (section 4). |
-| Apex | Not started. Starting point is the Apex polling in `sentinel-alarm` (not read yet). Apex Sentinel's own notes say large Apex setups need an ESP32-S3 with 16 MB flash and 8 MB PSRAM, so Apex on the 8 MB CrowPanel needs a size and memory test. |
-| Aquarino KH | Not started. The Aquarino is an ESP8266 with its own protocol; what Sentinel KH knows about it lives in a private repo and has not been read for this. |
+| Apex | Protocol known, from the `sentinel-alarm` firmware (`ApexClient`). Two routes: `GET /cgi-bin/status.json` (older firmware; open, or HTTP Basic with the local login), and for REST firmware `POST /rest/login` (the only POST) returning a session cookie, then `GET /rest/status`. Read inputs, outputs and, with a login, module data (Trident and DOS levels in mL). The identity check wants `inputs` or `outputs` arrays plus a hostname or serial. Point ids follow `input:<did>` and `output:<did>`. Large setups need an ESP32-S3 with 16 MB flash and 8 MB PSRAM, so the combined build targets the N16R8 boards. The local login is typed on the setup page, kept on the device only, and never shown again. |
+| Aquarino KH | Protocol known, from `PROTOCOL.md` in the Sentinel KH repo. Plain HTTP, no login: `GET /data.json?obj=<name>` with `header`, `home` (KH value, high/low, trend), `auto` (running, last, next, progress, error), `status` (probe mV, noise, levels, network) and `ph`. Reads only; Glance never sends `/command`. The device serves one request at a time and answers 503 when busy, so requests are serial, spaced apart and retried. Tests run every few hours, so a 60 s poll is plenty. Identity comes from `header` (firmware, host name) and mDNS is on. |
 | HYDROS | Later. Needs extra hardware (no local data from CoralVue). |
 
 ### 11.3 Builds
@@ -189,5 +189,5 @@ Everyday setup is a wizard. The layout editor (section 8) sits behind a "Customi
 - Doser 2.1 single-client limit, and pumps 2 to 5 fill-level codes.
 - AITRIP display and touch chips; CrowPanel partial-refresh behaviour and button map.
 - Flash and RAM headroom on the Core2 with the web app, catalogs and history together (see 11.4: current firmware size not yet measured).
-- Apex and Aquarino KH drivers: protocols and data not read for this project yet.
+- Apex and Aquarino KH drivers: protocols are known from existing firmware and docs (section 11) but neither has been run from the Glance firmware yet; Apex REST field names and the Aquarino `status` fields need a live check on the real devices.
 - `glance.local` (mDNS responder) on each board, and the setup flow on a phone joining the hotspot (captive portal behaviour differs between phones).

@@ -25,6 +25,7 @@
 #include "ghl_codec.h"
 #include "config.h"
 #include "webpage.h"
+#include "editorpage.h"
 #include "ota_certs.h"
 
 static const char* FW_VERSION = "0.5.0";
@@ -138,6 +139,7 @@ static void systemToRtc() {
 }
 
 #include "part_history.h"   // 7-day and 90-day history (ring buffers, flash logs)
+#include "part_layout.h"   // saved screen layout (sources and screens) in LittleFS
 #include "part_web.h"   // Wi-Fi access point, GitHub update, setup web server
 #include "part_net.h"   // controller identity, polling, doser reads, network task
 #include "part_ui_core2.h"   // Core2 display: drawing, screens, touch input, alarm glow

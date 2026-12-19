@@ -6,3 +6,5 @@
 secrets.h
 codec_test
 ghl_api_test
+layout_test
+layout_eval_test

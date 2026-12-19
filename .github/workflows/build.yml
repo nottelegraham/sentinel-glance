@@ -34,6 +34,10 @@ jobs:
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but FW_VERSION is $v"; exit 1; }
       - name: Build
         run: pio run -e core2
+      - name: Layout tests
+        run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_test test/layout_test.cpp && ./layout_test
+      - name: Layout display-logic tests
+        run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_eval_test test/layout_eval_test.cpp && ./layout_eval_test
       - name: Collect binaries
         run: |
           mkdir out
