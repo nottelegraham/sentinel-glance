@@ -76,6 +76,22 @@ static void otaInstallGithub() {
   otaSetStatus("Update failed: %s", httpUpdate.getLastErrorString().c_str());
 }
 
+// The TLS handshake to GitHub is long, CPU-heavy work. On the network task (core 0) it starved the idle task for over
+// 5 s and the watchdog restarted the Core2 two minutes after every boot. It runs in its own task on core 1 instead.
+static volatile bool otaBusy = false;
+static void otaTaskBody(void* mode) {
+  if ((intptr_t)mode == 0) otaCheckGithub(); else otaInstallGithub();
+  otaBusy = false;
+  vTaskDelete(nullptr);
+}
+static void otaRun(int mode) {
+  if (otaBusy) return;
+  otaBusy = true;
+  if (xTaskCreatePinnedToCore(otaTaskBody, "ota", 20480, (void*)(intptr_t)mode, 0, nullptr, 1) != pdPASS) {
+    otaBusy = false; otaSetStatus("Not enough memory to check now");
+  }
+}
+
 static void sendJson(JsonDocument& d, int code = 200) {
   String s; serializeJson(d, s);
   server.send(code, "application/json", s);

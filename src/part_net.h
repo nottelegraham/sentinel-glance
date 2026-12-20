@@ -372,9 +372,9 @@ static void netTask(void*) {
     bool daily; { Lock l; daily = cfg.otaCheck; }
     if (up && (otaCheckReq || (daily && nextOtaCheck && (int32_t)(now - nextOtaCheck) >= 0))) {
       otaCheckReq = false; nextOtaCheck = millis() + 86400000UL;
-      NW("otaCheck"); otaCheckGithub();
+      NW("otaCheck"); otaRun(0);
     }
-    if (up && otaInstallReq) { otaInstallReq = false; otaInstallGithub(); }
+    if (up && otaInstallReq) { otaInstallReq = false; otaRun(1); }
 
     if (up) {
       for (int i = 0; i < MAX_DEVICES; i++) {
