@@ -15,7 +15,8 @@
 #include <LovyanGFX.hpp>
 #include <Arduino.h>
 
-using namespace lgfx;
+// LovyanGFX already exports its fonts as a global "fonts"; a "using namespace lgfx" would make that ambiguous.
+using namespace lgfx::textdatum;   // top_left, middle_center and the rest of the text anchors
 using M5Canvas = lgfx::LGFX_Sprite;
 
 #ifndef AITRIP_ROTATION
