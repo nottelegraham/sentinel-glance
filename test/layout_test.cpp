@@ -97,6 +97,18 @@ int main() {
 
   puts("refuses bad input, with a reason");
   CHECK(refused("[]", "not an object"), "not an object");
+  puts("graph tile with a second value");
+  {
+    const char* two = "{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1,\"label\":\"A\"},{\"id\":\"s2\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":2,\"label\":\"B\"}],\"screens\":[{\"id\":\"a\",\"profiles\":{\"core2\":[{\"w\":\"spark\",\"src\":\"s1\",\"src2\":\"s2\",\"x\":0,\"y\":2,\"cw\":8,\"ch\":3}]}}]}";
+    char e2[96] = "";
+    bool ok = load(two, e2, sizeof e2);
+    CHECK(ok, "graph with a second value is accepted");
+    CHECK(ok && L()->scr[0].w[CORE2][0].src == 0 && L()->scr[0].w[CORE2][0].src2 == 2, "second value is stored as index + 1");
+    JsonDocument d; toJson(*L(), d);
+    std::string t; serializeJson(d, t);
+    CHECK(t.find("\"src2\":\"s2\"") != std::string::npos, "second value is written back");
+    CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"screens\":[{\"id\":\"a\",\"profiles\":{\"core2\":[{\"w\":\"spark\",\"src\":\"s1\",\"src2\":\"s9\",\"x\":0,\"y\":0,\"cw\":8,\"ch\":3}]}}]}", "second value does not exist"), "unknown second value is refused");
+  }
   CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"thresholds\":{\"s1\":{\"low\":5,\"high\":2}},\"screens\":[{\"id\":\"a\"}]}", "limits for s1: low must be below high"), "limit message names the source");
   CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"thresholds\":{\"zz\":{\"low\":5}},\"screens\":[{\"id\":\"a\"}]}", "unknown source zz"), "unknown-source message names the key");
   CHECK(refused("{\"version\":1,\"screens\":[]}", "version"), "wrong version");

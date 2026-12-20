@@ -256,6 +256,71 @@ static void drawHomeGraph() {
   text("now", gx + gw, by, &fonts::Font0, COL_MUTE, middle_right);
 }
 
+// ---------- a Graph tile: one or two values over time, each with its own scale (like the original home graph) ----------
+// Left scale = the tile's value, right scale = its optional second value. Tap the tile to change the time range.
+static void drawLayGraph(int x, int y, int wd, int ht, const layout::Widget& w) {
+  uint32_t accent = w.color ? w.color : COL_ACC;
+  int slot[2] = {w.src, (w.src2 && w.src2 <= uiLay.nSources) ? w.src2 - 1 : -1};
+  uint32_t col[2] = {accent, accent == 0xE8833A ? 0x2F9E6E : 0xE8833A};
+  bool two = slot[1] >= 0;
+  cv.fillRoundRect(x, y, wd, ht, 8, C(COL_CARD));
+  bool head = ht >= 70, foot = ht >= 52, wide = wd >= 150;
+  int mL = wide ? 36 : 6, mR = (two && wide) ? 36 : 6;
+  int gx = x + mL, gw = wd - mL - mR;
+  int gy = y + (head ? 22 : 8), gh = ht - (head ? 22 : 8) - (foot ? 16 : 8);
+  if (gh < 12 || gw < 30) return;
+  for (int k = 0; k <= 2; k++) cv.drawFastHLine(gx, gy + k * gh / 2, gw, C(0xEEF0F3));
+
+  bool any = false;
+  for (int side = 0; side < (two ? 2 : 1); side++) {
+    int si = slot[side];
+    if (si < 0 || si >= uiLay.nSources) continue;
+    const layout::Source& ls = uiLay.src[si];
+    if (head) {   // name and current value, in the line's colour
+      char val[16]; layout::formatValue(ls, ss[si].valid, ss[si].raw, val, sizeof val);
+      char hd[40]; snprintf(hd, sizeof hd, "%s %s%s", ls.label, val, ls.unit);
+      text(hd, side == 0 ? x + 8 : x + wd - 8, y + 12, &fonts::Font2, col[side], side == 0 ? middle_left : middle_right);
+    }
+    float* buf = gbuf;
+    int n = gatherRange(si, homeRange, buf), want = n;
+    float lo = INFINITY, hi = -INFINITY; int cnt = 0;
+    for (int k = 0; k < n; k++) if (!isnan(buf[k])) { lo = min(lo, buf[k]); hi = max(hi, buf[k]); cnt++; }
+    int lx = side == 0 ? gx - 4 : gx + gw + 4;
+    lgfx::textdatum_t dt = side == 0 ? middle_right : middle_left;
+    if (cnt < 2) { if (wide) text("--", lx, gy + gh / 2, &fonts::Font0, col[side], dt); continue; }
+    any = true;
+    float minSpan = 4.0f * powf(10, -(int)ls.decimals);
+    if (hi - lo < minSpan) { float m = (hi + lo) / 2; lo = m - minSpan / 2; hi = m + minSpan / 2; }
+    float pad = (hi - lo) * 0.12f; lo -= pad; hi += pad;
+    if (wide) for (int k = 0; k <= 2; k++) {
+      char lb[12]; snprintf(lb, sizeof lb, "%.*f", ls.decimals, hi - (hi - lo) * k / 2);
+      text(lb, lx, gy + k * gh / 2, &fonts::Font0, col[side], dt);
+    }
+    int offset = want - n;
+    float px0 = NAN, py0 = NAN;
+    uint16_t lc = C(col[side]);
+    for (int c = 0; c < gw; c++) {
+      int a = c * want / gw - offset, b = (c + 1) * want / gw - offset;
+      if (b <= 0) continue;
+      a = max(a, 0); b = min(max(b, a + 1), n);
+      float acc = 0; int m = 0;
+      for (int k = a; k < b; k++) if (!isnan(buf[k])) { acc += buf[k]; m++; }
+      if (!m) { px0 = NAN; continue; }
+      float px = gx + c, py = gy + gh - (acc / m - lo) / (hi - lo) * gh;
+      if (!isnan(px0)) cv.drawWideLine(px0, py0, px, py, 1.6f, lc); else cv.fillCircle(px, py, 1, lc);
+      px0 = px; py0 = py;
+    }
+  }
+  if (!any) text("Collecting history", x + wd / 2, gy + gh / 2, &fonts::FreeSans9pt7b, COL_MUTE, middle_center);
+  if (foot) {
+    int by = y + ht - 8;
+    char rl[8]; snprintf(rl, sizeof rl, "-%s", RANGE_TXT[homeRange]);
+    text(rl, gx, by, &fonts::Font0, COL_MUTE, middle_left);
+    if (wd >= 200) text("tap to change range", x + wd / 2, by, &fonts::Font0, COL_MUTE, middle_center);
+    text("now", gx + gw, by, &fonts::Font0, COL_MUTE, middle_right);
+  }
+}
+
 // ---------- saved layout: drawn from the grid, one cell is 40 px wide and 33 px tall (6 rows under the header) ----------
 static void drawLayoutHome() {
   const int top = 40;
@@ -283,6 +348,7 @@ static void drawLayoutHome() {
     uint32_t ink = bad ? 0xFFFFFF : (dim ? COL_MUTE : COL_INK);
     uint32_t sub = bad ? 0xFFE3E0 : COL_MUTE;
 
+    if (w.type == layout::W_SPARK && ls) { drawLayGraph(x, y, wd, ht, w); continue; }
     if (w.type == layout::W_NUMBER || w.type == layout::W_SPARK) {
       cv.fillRoundRect(x, y, wd, ht, 8, C(bad ? COL_RED : (dim ? COL_LINE : accent)));
       cv.fillRoundRect(x, y + 4, wd, ht - 4, 8, C(bad ? COL_RED : COL_CARD));
@@ -697,7 +763,16 @@ static void tap(int x, int y) {
       if (uiLayActive && uiLay.nScreens) {
         if (y < 38 && x < 44) screen = MENU;
         else if (y < 38 && x < 96) { alarmsFrom = HOME; screen = ALARMS; }
-        else if (uiLay.nScreens > 1) { layScreen = (layScreen + 1) % uiLay.nScreens; layScreenAt = millis(); }
+        else {
+          bool onGraph = false;   // a tap on a Graph tile changes its time range; anywhere else moves to the next screen
+          const layout::Screen& scr = uiLay.scr[layScreen < uiLay.nScreens ? layScreen : 0];
+          for (int k = 0; k < scr.n[layout::CORE2]; k++) {
+            const layout::Widget& w = scr.w[layout::CORE2][k];
+            int wx = w.x * layout::CELL_PX, wy = 40 + w.y * 200 / 6, ww = w.w * layout::CELL_PX, wh = 40 + (w.y + w.h) * 200 / 6 - wy;
+            if (w.type == layout::W_SPARK && x >= wx && x < wx + ww && y >= wy && y < wy + wh) { homeRange = (homeRange + 1) % NRANGE; onGraph = true; break; }
+          }
+          if (!onGraph && uiLay.nScreens > 1) { layScreen = (layScreen + 1) % uiLay.nScreens; layScreenAt = millis(); }
+        }
         break;
       }
       if (y < 38 && x < 44) screen = MENU;

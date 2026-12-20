@@ -119,7 +119,7 @@ static void setupWeb() {
       if (cfg.powerFromBack && !oldPower) M5.Power.setExtOutput(false);   // stop driving pin 28 right away
       for (int t = 0; t < NUM_TILES; t++)   // a tile pointed at a different reading starts a fresh history
         if (oldTiles[t].device != cfg.tile[t].device || oldTiles[t].preset != cfg.tile[t].preset || oldTiles[t].reg != cfg.tile[t].reg)
-          clearTileHistory(t);
+          if (!layoutActive) clearTileHistory(t);
       saveConfig(cfg);
     }
     reconfigure = true;
@@ -172,19 +172,20 @@ static void setupWeb() {
     server.sendHeader("Content-Disposition", coarse ? "attachment; filename=glance_90d.csv" : "attachment; filename=glance_7d.csv");
     server.send(200, "text/csv", "");
     String out = "time";
-    { Lock l; for (int t = 0; t < NUM_TILES; t++) { out += ","; out += cfg.tile[t].label; } }
+    int ncol = NUM_TILES;
+    { Lock l; if (layoutActive) ncol = lay.nSources; for (int t = 0; t < ncol; t++) { out += ","; out += layoutActive ? lay.src[t].label : cfg.tile[t].label; } }
     out += "\n";
     int len = coarse ? COARSE_LEN : FINE_LEN;
     int32_t last; { Lock l; last = coarse ? coarseLast : fineLast; }
     for (int32_t w = last - len + 1; last >= 0 && w <= last; w++) {
-      float v[NUM_TILES]; bool any = false;
-      { Lock l; for (int t = 0; t < NUM_TILES; t++) { v[t] = ringGet(coarse ? coarseH : fineH, len, last, t, w); any |= !isnan(v[t]); } }
+      float v[NH]; bool any = false;
+      { Lock l; for (int t = 0; t < ncol; t++) { v[t] = ringGet(coarse ? coarseH : fineH, len, last, t, w); any |= !isnan(v[t]); } }
       if (!any) continue;
       time_t ts = (time_t)w * (coarse ? 900 : 60);
       tm lt; localtime_r(&ts, &lt);
       char b[24]; strftime(b, sizeof b, "%Y-%m-%d %H:%M", &lt);
       out += b;
-      for (int t = 0; t < NUM_TILES; t++) { out += ","; if (!isnan(v[t])) out += String(v[t], 3); }
+      for (int t = 0; t < ncol; t++) { out += ","; if (!isnan(v[t])) out += String(v[t], 3); }
       out += "\n";
       if (out.length() > 2048) { server.sendContent(out); out = ""; }
     }

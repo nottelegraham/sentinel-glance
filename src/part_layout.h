@@ -8,12 +8,7 @@
 static const char* LAYOUT_FILE = "/layout.json";
 static const char* LAYOUT_TMP = "/layout.tmp";
 
-layout::Layout lay;                  // the active layout, guarded by mtx
-volatile bool layoutActive = false;  // false: the original home screen is drawn
-volatile uint32_t layVersion = 0;    // bumped on every change, so the UI copies lay only when needed
-
-struct SrcState { bool valid = false; double raw = 0; uint32_t at = 0; };
-SrcState srcState[layout::MAX_SOURCES];   // latest raw value of each source, guarded by mtx
+// lay, layoutActive, layVersion, SrcState and srcState are declared in part_history.h (the history records them).
 
 // "d1" .. "d6" -> 0 .. 5, anything else -> -1
 static int devIndexFromId(const char* id) {
@@ -52,13 +47,27 @@ static void layoutFromTiles(layout::Layout& out) {
   layout::migrateLegacy(out, t, NUM_TILES);
 }
 
-// Makes `n` the active layout (caller owns n).
-static void layoutActivate(const layout::Layout& n) {
+// Same reading? (A value that points somewhere else must not inherit the old one's history.)
+static bool sameSource(const layout::Source& a, const layout::Source& b) {
+  return a.kind == b.kind && !strcmp(a.device, b.device) && a.reg == b.reg && a.pump == b.pump && !strcmp(a.path, b.path) && a.scale == b.scale;
+}
+
+// Makes `n` the active layout (caller owns n). `edited`: it came from the editor, so history slots whose value
+// changed are cleared (at boot the saved history is kept as it is).
+static void layoutActivate(const layout::Layout& n, bool edited = false) {
   Lock l;
+  bool cleared = false;
+  if (edited) {
+    for (int k = 0; k < NH; k++) {
+      bool keep = layoutActive && k < lay.nSources && k < n.nSources && sameSource(lay.src[k], n.src[k]);
+      if (!keep) { clearTileHistory(k); cleared = true; }
+    }
+  }
   lay = n;
   for (int i = 0; i < layout::MAX_SOURCES; i++) srcState[i] = SrcState();
   layoutActive = true;
   layVersion++;
+  if (cleared) histRewriteReq = true;
 }
 
 // Called once from the network task after the file system is up.
@@ -93,7 +102,7 @@ static bool layoutSet(JsonVariantConst doc, char* err, size_t errN) {
       else { LittleFS.remove(LAYOUT_FILE); LittleFS.rename(LAYOUT_TMP, LAYOUT_FILE); }
     }
   }
-  if (ok) layoutActivate(*n);
+  if (ok) layoutActivate(*n, true);
   delete n;
   return ok;
 }
@@ -102,6 +111,7 @@ static bool layoutSet(JsonVariantConst doc, char* err, size_t errN) {
 static void layoutReset() {
   if (fsOk) { LittleFS.remove(LAYOUT_FILE); LittleFS.remove(LAYOUT_TMP); }
   Lock l;
+  if (layoutActive) { for (int k = 0; k < NH; k++) clearTileHistory(k); histRewriteReq = true; }
   layoutActive = false;
   layVersion++;
 }

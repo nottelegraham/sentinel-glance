@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.7.4";
+static const char* FW_VERSION = "0.8.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -158,7 +158,7 @@ void setup() {
   M5.Power.setExtOutput(!cfg.powerFromBack);
   M5.Speaker.setVolume(140);
 
-  for (int t = 0; t < NUM_TILES; t++) {   // ~300 KB of history in PSRAM
+  for (int t = 0; t < NH; t++) {   // ~1.2 MB of history in PSRAM
     fineH[t] = (float*)ps_malloc(FINE_LEN * sizeof(float));
     coarseH[t] = (float*)ps_malloc(COARSE_LEN * sizeof(float));
     for (int k = 0; k < FINE_LEN; k++) fineH[t][k] = NAN;

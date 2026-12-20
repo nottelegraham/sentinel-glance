@@ -69,6 +69,7 @@ struct Widget {
   int8_t src;          // index into Layout::src, -1 for widgets that need none
   uint8_t x, y, w, h;  // cells
   uint32_t color;      // accent, 0xRRGGBB; 0 = default
+  uint8_t src2;        // W_SPARK: a second value on the right-hand scale, as source index + 1 (0 = none)
   char text[16];       // W_TEXT
 };
 
@@ -256,6 +257,13 @@ inline bool fromJson(Layout& out, JsonVariantConst doc, char* err = nullptr, siz
           if (idx < 0) return fail(err, errN, "screen %d tile %d: needs a source that exists", si + 1, wi + 1);
           w.src = (int8_t)idx;
         }
+        w.src2 = 0;
+        if (wt == W_SPARK && !wo["src2"].isNull()) {
+          const char* sid2 = wo["src2"].as<const char*>();
+          int idx2 = sid2 ? findSource(out, sid2) : -1;
+          if (idx2 < 0) return fail(err, errN, "screen %d tile %d: the second value does not exist", si + 1, wi + 1);
+          w.src2 = (uint8_t)(idx2 + 1);
+        }
         long x = wo["x"].isNull() ? -1 : wo["x"].as<long>(), y = wo["y"].isNull() ? -1 : wo["y"].as<long>();
         long cw = wo["cw"].isNull() ? 0 : wo["cw"].as<long>(), ch = wo["ch"].isNull() ? 0 : wo["ch"].as<long>();
         if (x < 0 || y < 0 || cw < 1 || ch < 1 || x + cw > pi.cols || y + ch > pi.rows)
@@ -316,6 +324,7 @@ inline void toJson(const Layout& l, JsonDocument& d) {
         JsonObject wo = ws.add<JsonObject>();
         wo["w"] = widgetName(w.type);
         if (w.src >= 0) wo["src"] = l.src[w.src].id;
+        if (w.src2 && w.src2 <= l.nSources) wo["src2"] = l.src[w.src2 - 1].id;
         wo["x"] = w.x; wo["y"] = w.y; wo["cw"] = w.w; wo["ch"] = w.h;
         if (w.color) { char hex[8]; snprintf(hex, sizeof hex, "#%06lX", (unsigned long)(w.color & 0xFFFFFF)); wo["color"] = hex; }
         if (w.type == W_TEXT) wo["text"] = w.text;
