@@ -52,7 +52,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-top:1px s
 <div class="g3">
 <div><label>Kind</label><select id="pType"></select></div>
 <div id="pSrcBox"><label>Value</label><select id="pSrc"></select></div>
-<div id="pSrc2Box"><label>Second value (right-hand scale, optional)</label><select id="pSrc2"></select></div>
+<div id="pSrc2Box"><label id="pSrc2Lbl">Second value (right-hand scale, optional)</label><select id="pSrc2"></select></div>
+<div id="pSrc3Box"><label>Third ring (inner, optional)</label><select id="pSrc3"></select></div>
 <div id="pTextBox"><label>Text</label><input id="pText" maxlength="15"></div>
 </div>
 <div class="g4">
@@ -89,6 +90,10 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-top:1px s
 <div><label>High limit (blank = none)</label><input id="sHigh" type="number" step="any"></div>
 <div id="sMaskBox"><label>Controller alarm sensor (0 = none)</label><input id="sMask" type="number" min="0" max="32"></div>
 </div>
+<div class="g3">
+<div><label>Target (blank = none)</label><input id="sTarget" type="number" step="any"></div>
+<div><label>Ring range, +/- (blank = auto)</label><input id="sSpan" type="number" step="any" min="0"></div>
+</div>
 <p class="mute" id="sNote"></p>
 <div class="row"><button class="small" id="sDone">Done</button><button class="danger small" id="sDel">Remove value</button></div>
 </section>
@@ -115,8 +120,8 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-top:1px s
 "use strict";
 const $=id=>document.getElementById(id);
 const PROFS=[{k:"core2",n:"Core2 (320 x 240)",c:8,r:6},{k:"aitrip28",n:"AITRIP 2.8 inch (240 x 320)",c:6,r:8},{k:"crowpanel42",n:"CrowPanel 4.2 inch e-paper (400 x 300)",c:10,r:7}];
-const TYPES={number:"Number",dot:"Status dot",bar:"Bar",spark:"Graph",alarms:"Alarm summary",clock:"Clock",text:"Text"};
-const NEEDSRC={number:1,dot:1,bar:1,spark:1};
+const TYPES={number:"Number",dot:"Status dot",bar:"Bar",spark:"Graph",rings:"Rings",alarms:"Alarm summary",clock:"Clock",text:"Text"};
+const NEEDSRC={number:1,dot:1,bar:1,spark:1,rings:1};
 const QUICK=[
  {t:"pH",label:"pH",kind:"reg",reg:10000,scale:100,decimals:2,unit:""},
  {t:"Temperature F",label:"Temp",kind:"reg",reg:10013,scale:10,decimals:1,unit:"F"},
@@ -168,7 +173,7 @@ function drawGrid(){
   const d=document.createElement("div");d.className="w"+(i===sel?" sel":"");
   d.style.cssText=`left:${w.x*CELL+1}px;top:${w.y*CELL+1}px;width:${w.cw*CELL-2}px;height:${w.ch*CELL-2}px;border-color:${w.color||"#2f6fed"}`;
   const s=w.src?L.sources.find(q=>q.id===w.src):null;
-  const s2=w.src2?L.sources.find(q=>q.id===w.src2):null;d.innerHTML=`<b>${TYPES[w.w]||w.w}</b><span class="v">${esc(s?s.label+(s2?" + "+s2.label:""):(w.w==="text"?w.text:""))}</span>`;
+  const s2=w.src2?L.sources.find(q=>q.id===w.src2):null,s3=w.src3?L.sources.find(q=>q.id===w.src3):null;d.innerHTML=`<b>${TYPES[w.w]||w.w}</b><span class="v">${esc(s?s.label+(s2?" + "+s2.label:"")+(s3?" + "+s3.label:""):(w.w==="text"?w.text:""))}</span>`;
   d.onpointerdown=e=>startDrag(e,i,d);
   g.appendChild(d)});
 }
@@ -197,14 +202,15 @@ function startDrag(e,i,el){
 function drawProps(){
  const w=sel>=0?ws()[sel]:null;$("props").classList.toggle("hide",!w);if(!w)return;
  const t=$("pType");if(!t.options.length)for(const k in TYPES)t.add(new Option(TYPES[k],k));t.value=w.w;
- $("pSrcBox").classList.toggle("hide",!NEEDSRC[w.w]);$("pSrc2Box").classList.toggle("hide",w.w!=="spark");$("pTextBox").classList.toggle("hide",w.w!=="text");
+ $("pSrcBox").classList.toggle("hide",!NEEDSRC[w.w]);$("pSrc2Box").classList.toggle("hide",w.w!=="spark"&&w.w!=="rings");$("pSrc3Box").classList.toggle("hide",w.w!=="rings");$("pSrc2Lbl").textContent=w.w==="rings"?"Second ring (middle, optional)":"Second value (right-hand scale, optional)";$("pTextBox").classList.toggle("hide",w.w!=="text");
  const s=$("pSrc");s.innerHTML="";L.sources.forEach(q=>s.add(new Option(q.label+" ("+devName(q.device)+")",q.id)));s.value=w.src||"";
  const s2=$("pSrc2");s2.innerHTML="";s2.add(new Option("None",""));L.sources.forEach(q=>s2.add(new Option(q.label+" ("+devName(q.device)+")",q.id)));s2.value=w.src2||"";
+ const s3=$("pSrc3");s3.innerHTML="";s3.add(new Option("None",""));L.sources.forEach(q=>s3.add(new Option(q.label+" ("+devName(q.device)+")",q.id)));s3.value=w.src3||"";
  $("pText").value=w.text||"";$("pX").value=w.x;$("pY").value=w.y;$("pW").value=w.cw;$("pH").value=w.ch;$("pColor").value=w.color||"#2f6fed";
 }
 function setProp(k,v){const w=ws()[sel];if(!w)return;const o={x:w.x,y:w.y,cw:w.cw,ch:w.ch};if(k in o){o[k]=parseInt(v,10);if(isNaN(o[k])||!free(o.x,o.y,o.cw,o.ch,sel)){msg("That does not fit there",1);drawProps();return}}
- if(k==="w"){w.w=v;if(NEEDSRC[v]){if(!w.src&&L.sources.length)w.src=L.sources[0].id;if(!w.src){w.w="text";w.text="Text";msg("Add a value first",1)}}else delete w.src;if(v!=="spark")delete w.src2;if(w.w==="text"&&!w.text)w.text="Text"}
- else if(k==="src")w.src=v;else if(k==="src2"){if(v)w.src2=v;else delete w.src2}else if(k==="text")w.text=v;else if(k==="color")w.color=v;else if(k==="nocolor")delete w.color;else w[k]=o[k];
+ if(k==="w"){w.w=v;if(NEEDSRC[v]){if(!w.src&&L.sources.length)w.src=L.sources[0].id;if(!w.src){w.w="text";w.text="Text";msg("Add a value first",1)}}else delete w.src;if(v!=="spark"&&v!=="rings")delete w.src2;if(v!=="rings")delete w.src3;if(w.w==="text"&&!w.text)w.text="Text"}
+ else if(k==="src")w.src=v;else if(k==="src2"){if(v)w.src2=v;else delete w.src2}else if(k==="src3"){if(v)w.src3=v;else delete w.src3}else if(k==="text")w.text=v;else if(k==="color")w.color=v;else if(k==="nocolor")delete w.color;else w[k]=o[k];
  mark();drawScreens();
 }
 /* ---- values ---- */
@@ -227,6 +233,7 @@ function drawSources(){
  const d=$("sDev");d.innerHTML="";for(let i=0;i<6;i++){const o=devs[i]||{};d.add(new Option("d"+(i+1)+": "+(o.name||"unused")+(o.host?" ("+o.host+")":""),"d"+(i+1)))}d.value=s.device;
  $("sLabel").value=s.label;$("sKind").value=s.kind;$("sReg").value=s.reg==null?"":s.reg;$("sPump").value=s.pump||1;$("sCap").value=s.capacityML||0;
  $("sScale").value=s.scale;$("sDec").value=s.decimals;$("sUnit").value=s.unit||"";
+ $("sTarget").value=s.target==null?"":s.target;$("sSpan").value=s.span==null?"":s.span;
  const t=thr(s.id);$("sLow").value=t.low==null?"":t.low;$("sHigh").value=t.high==null?"":t.high;
  let m=0;if(s.alarmMask){for(let b=0;b<32;b++)if(s.alarmMask&(1<<b)){m=b+1;break}}$("sMask").value=m;
  $("sPath").value=s.path||"";const pk=s.kind==="api"||s.kind==="apex"||s.kind==="aquarino";$("sPathBox").classList.toggle("hide",!pk);$("sPathLbl").textContent=s.kind==="apex"?"Apex point":s.kind==="aquarino"?"Aquarino value (object:key)":"GHL API value";$("sPath").setAttribute("list",s.kind==="apex"?"apexPaths":s.kind==="aquarino"?"aqPaths":"apiPaths");$("sBrowse").classList.toggle("hide",s.kind!=="apex");$("sRegBox").classList.toggle("hide",s.kind!=="reg");$("sMaskBox").classList.toggle("hide",s.kind!=="reg");
@@ -239,6 +246,7 @@ function editSrc(){
  if(s.kind==="reg"){s.reg=parseInt($("sReg").value,10)||0;const m=parseInt($("sMask").value,10)||0;if(m>0)s.alarmMask=Math.pow(2,m-1);else delete s.alarmMask}
  if(s.kind==="api"||s.kind==="apex"||s.kind==="aquarino")s.path=$("sPath").value;
  if(s.kind==="pump"){s.pump=parseInt($("sPump").value,10)||1;s.capacityML=parseInt($("sCap").value,10)||0}
+ {const tg=$("sTarget").value,sp=$("sSpan").value;if(tg===""){delete s.target;delete s.span}else{s.target=parseFloat(tg);if(sp!==""&&parseFloat(sp)>0)s.span=parseFloat(sp);else delete s.span}}
  L.thresholds=L.thresholds||{};const lo=$("sLow").value,hi=$("sHigh").value;
  if(lo===""&&hi==="")delete L.thresholds[s.id];else{const t={};if(lo!=="")t.low=parseFloat(lo);if(hi!=="")t.high=parseFloat(hi);L.thresholds[s.id]=t}
  mark();
@@ -247,7 +255,7 @@ function delSource(){
  const s=L.sources[sSel];if(!s)return;
  const used=L.screens.some(sc=>Object.values(sc.profiles).some(a=>a.some(w=>w.src===s.id)));
  if(used&&!confirm("Tiles use this value. Remove them too?"))return;
- L.screens.forEach(sc=>{for(const k in sc.profiles)sc.profiles[k]=sc.profiles[k].filter(w=>w.src!==s.id);for(const k in sc.profiles)sc.profiles[k].forEach(w=>{if(w.src2===s.id)delete w.src2})});
+ L.screens.forEach(sc=>{for(const k in sc.profiles)sc.profiles[k]=sc.profiles[k].filter(w=>w.src!==s.id);for(const k in sc.profiles)sc.profiles[k].forEach(w=>{if(w.src2===s.id)delete w.src2;if(w.src3===s.id)delete w.src3})});
  if(L.thresholds)delete L.thresholds[s.id];L.sources.splice(sSel,1);sSel=-1;sel=-1;mark();draw();
 }
 function drawDevices(){const t=$("devRows");t.innerHTML="";for(let i=0;i<6;i++){const d=devs[i]||{};t.insertAdjacentHTML("beforeend",`<tr><td>d${i+1}</td><td>${esc(d.name||"")}</td><td>${esc(d.host||"")}${d.enabled?"":" (off)"}</td><td>${d.type===1?"Doser":(d.type===2?"ProfiLux 4 / Mitras (GHL API)":"ProfiLux")}</td></tr>`)}}
@@ -261,7 +269,7 @@ $("delScr").onclick=()=>{if(L.screens.length<2){msg("Keep at least one screen",1
 $("copyCore").onclick=()=>{if(pi===0){msg("Pick another display first",1);return}const src=L.screens[si].profiles.core2||[],P=PROFS[pi],out=[];
  src.forEach(w=>{if(w.x+w.cw<=P.c&&w.y+w.ch<=P.r&&!out.some(o=>w.x<o.x+o.cw&&o.x<w.x+w.cw&&w.y<o.y+o.ch&&o.y<w.y+w.ch))out.push(Object.assign({},w))});
  L.screens[si].profiles[P.k]=out;sel=-1;mark();msg(out.length+" of "+src.length+" tiles fit");drawScreens()};
-$("pType").onchange=e=>setProp("w",e.target.value);$("pSrc").onchange=e=>setProp("src",e.target.value);$("pSrc2").onchange=e=>setProp("src2",e.target.value);$("pText").oninput=e=>setProp("text",e.target.value);
+$("pType").onchange=e=>setProp("w",e.target.value);$("pSrc").onchange=e=>setProp("src",e.target.value);$("pSrc2").onchange=e=>setProp("src2",e.target.value);$("pSrc3").onchange=e=>setProp("src3",e.target.value);$("pText").oninput=e=>setProp("text",e.target.value);
 $("pX").onchange=e=>setProp("x",e.target.value);$("pY").onchange=e=>setProp("y",e.target.value);$("pW").onchange=e=>setProp("cw",e.target.value);$("pH").onchange=e=>setProp("ch",e.target.value);
 $("pColor").oninput=e=>setProp("color",e.target.value);$("pNoColor").onclick=()=>setProp("nocolor");
 $("pDel").onclick=()=>{ws().splice(sel,1);sel=-1;mark();drawScreens()};
@@ -269,7 +277,7 @@ $("sBrowse").onclick=async()=>{const s=L.sources[sSel];if(!s)return;const n=pars
  try{const r=await fetch("/api/apex/points?d="+n);const j=await r.json();if(!r.ok){msg("Apex: "+(j.error||"no answer")+". Save the controller settings first.",1);return}
  const dl=$("apexPaths");dl.innerHTML="";j.forEach(p=>{const o=document.createElement("option");o.value=p.id;o.label=p.name+" ("+p.type+(p.value==null?"":", "+p.value)+")";dl.appendChild(o)});
  msg(j.length+" points found. Click the Apex point box and pick one.");$("sPath").focus()}catch(e){msg("Could not reach the Glance",1)}};
-["sLabel","sDev","sReg","sPump","sCap","sScale","sDec","sUnit","sLow","sHigh","sMask","sPath"].forEach(id=>$(id).onchange=()=>{editSrc();draw()});
+["sLabel","sDev","sReg","sPump","sCap","sScale","sDec","sUnit","sLow","sHigh","sTarget","sSpan","sMask","sPath"].forEach(id=>$(id).onchange=()=>{editSrc();draw()});
 $("sDone").onclick=()=>{sSel=-1;drawSources()};$("sDel").onclick=delSource;
 $("rot").onchange=e=>{L.rotateSec=Math.max(0,Math.min(120,parseInt(e.target.value,10)||0));mark()};
 $("exp").onclick=()=>{const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([JSON.stringify(L,null,1)],{type:"application/json"}));a.download="glance-layout.json";a.click()};

@@ -321,6 +321,76 @@ static void drawLayGraph(int x, int y, int wd, int ht, const layout::Widget& w) 
   }
 }
 
+// ---------- Rings: up to three values as concentric rings; each value's target sits at 12 o'clock ----------
+// A ring fills from 12 o'clock towards the value: clockwise when above the target, anticlockwise when below.
+// Half a ring (150 degrees each way) is the value's "range" (editor: Range). Past that the ring turns amber.
+static void ringArc(int cx, int cy, int r0, int r1, float a0, float a1, uint32_t color) {
+  a0 = fmodf(a0, 360.0f); if (a0 < 0) a0 += 360;
+  a1 = fmodf(a1, 360.0f); if (a1 < 0) a1 += 360;
+  uint16_t c = C(color);
+  if (a0 <= a1) cv.fillArc(cx, cy, r0, r1, a0, a1, c);
+  else { cv.fillArc(cx, cy, r0, r1, a0, 360, c); cv.fillArc(cx, cy, r0, r1, 0, a1, c); }
+}
+
+static void drawLayRings(int x, int y, int wd, int ht, const layout::Widget& w) {
+  static const uint32_t RC[3] = {0x6DBE5A, 0x9B7BD6, 0x2F9ED6};
+  int want[3] = {w.src, w.src2 ? w.src2 - 1 : -1, w.src3 ? w.src3 - 1 : -1};
+  int pick[3], n = 0;
+  for (int k = 0; k < 3; k++) if (want[k] >= 0 && want[k] < uiLay.nSources) pick[n++] = want[k];
+  cv.fillRoundRect(x, y, wd, ht, 8, C(COL_CARD));
+  if (!n) return;
+  bool side = wd >= ht + 60;
+  int D = side ? ht - 12 : min(wd - 12, ht * 6 / 10);
+  int cx = side ? x + 6 + D / 2 : x + wd / 2, cy = side ? y + ht / 2 : y + 6 + D / 2;
+  int R0 = D / 2, hole = R0 * 30 / 100, pitch = (R0 - hole) / n, th = pitch - 3;
+  if (th < 3) return;
+  for (int i = 0; i < n; i++) {
+    int si = pick[i], ro = R0 - i * pitch, ri = ro - th;
+    const layout::Source& ls = uiLay.src[si];
+    layout::Status stt = layStat[si];
+    bool fresh = ss[si].valid && stt != layout::ST_STALE && stt != layout::ST_NODATA;
+    cv.fillArc(cx, cy, ri, ro, 0, 360, C(COL_LINE));
+    if (!fresh || !ls.hasTarget) continue;
+    float v = layout::shownValue(ls, ss[si].raw);
+    float span = ls.span > 0 ? ls.span : max(0.05f * fabsf(ls.target), 4.0f * powf(10, -(int)ls.decimals));
+    float dev = (v - ls.target) / span;
+    bool over = fabsf(dev) > 1.0f;
+    float sweep = constrain(dev, -1.0f, 1.0f) * 150.0f;
+    uint32_t ac = layout::isAlarm(stt) ? COL_RED : (over ? COL_AMBER : RC[i]);
+    if (fabsf(sweep) >= 1) ringArc(cx, cy, ri, ro, sweep >= 0 ? 270 : 270 + sweep, sweep >= 0 ? 270 + sweep : 270, ac);
+    float ang = (270 + sweep) * 0.0174533f;
+    float rm = (ri + ro) / 2.0f;
+    int px = cx + (int)lroundf(rm * cosf(ang)), py = cy + (int)lroundf(rm * sinf(ang));
+    cv.fillCircle(px, py, th / 2 + 1, C(0xFFFFFF));
+    cv.fillCircle(px, py, max(th / 2 - 1, 1), C(ac));
+  }
+  cv.fillRect(cx - 1, cy - R0 - 3, 3, R0 - hole + 3, C(COL_INK));   // the target, top dead centre
+
+  int lx = side ? cx + R0 + 14 : x + 10;
+  int ly = side ? y + 4 : cy + R0 + 6;
+  int rh = ((side ? y + ht - 4 : y + ht - 2) - ly) / n;
+  if (rh < 14) return;
+  for (int i = 0; i < n; i++) {
+    int si = pick[i], ry = ly + i * rh;
+    const layout::Source& ls = uiLay.src[si];
+    layout::Status stt = layStat[si];
+    bool bad = layout::isAlarm(stt), dim = stt == layout::ST_STALE || stt == layout::ST_NODATA;
+    uint32_t ink = bad ? COL_RED : (dim ? COL_MUTE : COL_INK);
+    char val[16], vu[28];
+    layout::formatValue(ls, ss[si].valid, ss[si].raw, val, sizeof val);
+    snprintf(vu, sizeof vu, "%s%s%s", val, ls.unit[0] && ls.unit[0] != '%' ? " " : "", ls.unit);
+    cv.fillCircle(lx + 4, ry + rh / 2, 4, C(RC[i]));
+    if (rh >= 46) {
+      text(ls.label, lx + 14, ry + rh * 28 / 100, &fonts::FreeSans9pt7b, COL_MUTE, middle_left);
+      text(vu, lx + 14, ry + rh * 68 / 100, &fonts::FreeSansBold12pt7b, ink, middle_left);
+      if (ls.hasTarget) { char tg[24]; snprintf(tg, sizeof tg, "target %.*f", ls.decimals, ls.target); text(tg, x + wd - 8, ry + rh * 28 / 100, &fonts::Font0, COL_MUTE, middle_right); }
+    } else {
+      text(ls.label, lx + 14, ry + rh / 2, &fonts::FreeSans9pt7b, COL_MUTE, middle_left);
+      text(vu, x + wd - 8, ry + rh / 2, &fonts::FreeSansBold9pt7b, ink, middle_right);
+    }
+  }
+}
+
 // ---------- saved layout: drawn from the grid, one cell is 40 px wide and 33 px tall (6 rows under the header) ----------
 static void drawLayoutHome() {
   const int top = 40;
@@ -348,6 +418,7 @@ static void drawLayoutHome() {
     uint32_t ink = bad ? 0xFFFFFF : (dim ? COL_MUTE : COL_INK);
     uint32_t sub = bad ? 0xFFE3E0 : COL_MUTE;
 
+    if (w.type == layout::W_RINGS) { drawLayRings(x, y, wd, ht, w); continue; }
     if (w.type == layout::W_SPARK && ls) { drawLayGraph(x, y, wd, ht, w); continue; }
     if (w.type == layout::W_NUMBER || w.type == layout::W_SPARK) {
       cv.fillRoundRect(x, y, wd, ht, 8, C(bad ? COL_RED : (dim ? COL_LINE : accent)));
@@ -375,6 +446,21 @@ static void drawLayoutHome() {
       cv.fillRoundRect(x, y, wd, ht, 8, C(bad ? COL_RED : COL_CARD));
       if (!ls) continue;
       float f = layout::barFraction(*ls, ss[w.src].valid, ss[w.src].raw);
+      if (wd >= 180) {   // wide: a row, name on the left, bar in the middle, value on the right (the container-volume page)
+        uint32_t ik = bad ? 0xFFFFFF : (dim ? COL_MUTE : COL_INK);
+        text(ls->label, x + 10, cy, &fonts::FreeSansBold9pt7b, ik, middle_left);
+        char v[16], vu[28];
+        layout::formatValue(*ls, ss[w.src].valid, ss[w.src].raw, v, sizeof v);
+        snprintf(vu, sizeof vu, "%s%s%s", v, ls->unit[0] && ls->unit[0] != '%' ? " " : "", ls->unit);
+        text(vu, x + wd - 10, cy, ht >= 40 ? (const lgfx::IFont*)&fonts::FreeSansBold18pt7b : (const lgfx::IFont*)&fonts::FreeSansBold12pt7b, ik, middle_right);
+        int rbh = min(14, ht / 3), rbx = x + 110, rbw = wd - 200;
+        if (rbw >= 30) {
+          cv.fillRoundRect(rbx, cy - rbh / 2, rbw, rbh, rbh / 2, C(bad ? 0xF4A9A3 : COL_LINE));
+          int rfw = (int)(f * rbw);
+          if (rfw > 0 && ss[w.src].valid) cv.fillRoundRect(rbx, cy - rbh / 2, max(rfw, rbh), rbh, rbh / 2, C(bad ? 0xFFFFFF : (f < 0.25f ? COL_AMBER : accent)));
+        }
+        continue;
+      }
       int bh = min(14, ht / 3), bw = wd - 16, by = y + ht - bh - 8;
       if (ht >= 40) text(ls->label, x + 8, y + 6, &fonts::FreeSans9pt7b, sub, top_left);
       else { bh = min(12, ht - 8); by = cy - bh / 2; bw = wd - 16; }

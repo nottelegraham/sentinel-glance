@@ -36,16 +36,16 @@ inline int kindFromName(const char* s) {
   return -1;
 }
 
-enum WType : uint8_t { W_NUMBER = 0, W_DOT, W_BAR, W_SPARK, W_ALARMS, W_CLOCK, W_TEXT };
+enum WType : uint8_t { W_NUMBER = 0, W_DOT, W_BAR, W_SPARK, W_ALARMS, W_CLOCK, W_TEXT, W_RINGS };
 inline const char* widgetName(int w) {
-  static const char* n[] = {"number", "dot", "bar", "spark", "alarms", "clock", "text"};
-  return (w >= 0 && w <= W_TEXT) ? n[w] : "?";
+  static const char* n[] = {"number", "dot", "bar", "spark", "alarms", "clock", "text", "rings"};
+  return (w >= 0 && w <= W_RINGS) ? n[w] : "?";
 }
 inline int widgetFromName(const char* s) {
-  for (int w = 0; w <= W_TEXT; w++) if (!strcmp(s, widgetName(w))) return w;
+  for (int w = 0; w <= W_RINGS; w++) if (!strcmp(s, widgetName(w))) return w;
   return -1;
 }
-inline bool widgetNeedsSource(int w) { return w == W_NUMBER || w == W_DOT || w == W_BAR || w == W_SPARK; }
+inline bool widgetNeedsSource(int w) { return w == W_NUMBER || w == W_DOT || w == W_BAR || w == W_SPARK || w == W_RINGS; }
 
 struct Source {
   char id[8];          // "s1"; letters, digits, _ and -
@@ -62,6 +62,8 @@ struct Source {
   uint32_t alarmMask;  // K_REG: tile alarms when (controller sensor alarm mask & this) != 0
   bool hasLow, hasHigh;
   float low, high;     // local limits on top of the controller's own alarms
+  bool hasTarget;      // the value this one should sit at: drawn at 12 o'clock on a Rings tile
+  float target, span;  // span = how far from the target fills half of a ring (0 = pick one from the target)
 };
 
 struct Widget {
@@ -69,7 +71,8 @@ struct Widget {
   int8_t src;          // index into Layout::src, -1 for widgets that need none
   uint8_t x, y, w, h;  // cells
   uint32_t color;      // accent, 0xRRGGBB; 0 = default
-  uint8_t src2;        // W_SPARK: a second value on the right-hand scale, as source index + 1 (0 = none)
+  uint8_t src2;        // W_SPARK: a second value on the right-hand scale; W_RINGS: the middle ring. Source index + 1 (0 = none)
+  uint8_t src3;        // W_RINGS: the inner ring, source index + 1 (0 = none)
   char text[16];       // W_TEXT
 };
 
@@ -187,6 +190,12 @@ inline bool fromJson(Layout& out, JsonVariantConst doc, char* err = nullptr, siz
     float sc = o["scale"].isNull() ? 1.0f : o["scale"].as<float>();
     if (!(sc > 0) || !std::isfinite(sc)) return fail(err, errN, "source %d: scale must be above 0", i + 1);
     s.scale = sc;
+    s.hasTarget = false; s.target = 0; s.span = 0;
+    if (!o["target"].isNull()) {
+      float tg = o["target"].as<float>(), sp = o["span"].isNull() ? 0.0f : o["span"].as<float>();
+      if (!std::isfinite(tg) || !std::isfinite(sp) || sp < 0) return fail(err, errN, "source %d: target must be a number and its range 0 or more", i + 1);
+      s.hasTarget = true; s.target = tg; s.span = sp;
+    }
     if (k == K_REG) {
       long r = o["reg"].isNull() ? -1 : o["reg"].as<long>();
       if (r < 0 || r > 65535) return fail(err, errN, "source %d: register must be 0 to 65535", i + 1);
@@ -258,11 +267,18 @@ inline bool fromJson(Layout& out, JsonVariantConst doc, char* err = nullptr, siz
           w.src = (int8_t)idx;
         }
         w.src2 = 0;
-        if (wt == W_SPARK && !wo["src2"].isNull()) {
+        if ((wt == W_SPARK || wt == W_RINGS) && !wo["src2"].isNull()) {
           const char* sid2 = wo["src2"].as<const char*>();
           int idx2 = sid2 ? findSource(out, sid2) : -1;
           if (idx2 < 0) return fail(err, errN, "screen %d tile %d: the second value does not exist", si + 1, wi + 1);
           w.src2 = (uint8_t)(idx2 + 1);
+        }
+        w.src3 = 0;
+        if (wt == W_RINGS && !wo["src3"].isNull()) {
+          const char* sid3 = wo["src3"].as<const char*>();
+          int idx3 = sid3 ? findSource(out, sid3) : -1;
+          if (idx3 < 0) return fail(err, errN, "screen %d tile %d: the third value does not exist", si + 1, wi + 1);
+          w.src3 = (uint8_t)(idx3 + 1);
         }
         long x = wo["x"].isNull() ? -1 : wo["x"].as<long>(), y = wo["y"].isNull() ? -1 : wo["y"].as<long>();
         long cw = wo["cw"].isNull() ? 0 : wo["cw"].as<long>(), ch = wo["ch"].isNull() ? 0 : wo["ch"].as<long>();
@@ -304,6 +320,7 @@ inline void toJson(const Layout& l, JsonDocument& d) {
     if (s.kind == K_REG) { o["reg"] = s.reg; if (s.alarmMask) o["alarmMask"] = s.alarmMask; }
     if (s.kind == K_PUMP) { o["pump"] = s.pump; o["capacityML"] = s.capacityML; }
     if (s.kind == K_API || s.kind == K_APEX || s.kind == K_AQUARINO) o["path"] = s.path;
+    if (s.hasTarget) { o["target"] = s.target; if (s.span > 0) o["span"] = s.span; }
     if (s.hasLow || s.hasHigh) {
       if (th.isNull()) th = d["thresholds"].to<JsonObject>();
       JsonObject t = th[s.id].to<JsonObject>();
@@ -325,6 +342,7 @@ inline void toJson(const Layout& l, JsonDocument& d) {
         wo["w"] = widgetName(w.type);
         if (w.src >= 0) wo["src"] = l.src[w.src].id;
         if (w.src2 && w.src2 <= l.nSources) wo["src2"] = l.src[w.src2 - 1].id;
+        if (w.src3 && w.src3 <= l.nSources) wo["src3"] = l.src[w.src3 - 1].id;
         wo["x"] = w.x; wo["y"] = w.y; wo["cw"] = w.w; wo["ch"] = w.h;
         if (w.color) { char hex[8]; snprintf(hex, sizeof hex, "#%06lX", (unsigned long)(w.color & 0xFFFFFF)); wo["color"] = hex; }
         if (w.type == W_TEXT) wo["text"] = w.text;

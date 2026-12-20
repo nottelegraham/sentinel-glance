@@ -97,6 +97,22 @@ int main() {
 
   puts("refuses bad input, with a reason");
   CHECK(refused("[]", "not an object"), "not an object");
+  puts("rings tile and targets");
+  {
+    const char* rg = "{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1,\"target\":77,\"span\":3},{\"id\":\"s2\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":2,\"target\":8.2},{\"id\":\"s3\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":3}],\"screens\":[{\"id\":\"a\",\"profiles\":{\"core2\":[{\"w\":\"rings\",\"src\":\"s1\",\"src2\":\"s2\",\"src3\":\"s3\",\"x\":0,\"y\":0,\"cw\":8,\"ch\":6}]}}]}";
+    char e3[96] = "";
+    bool ok = load(rg, e3, sizeof e3);
+    CHECK(ok, "rings with three values is accepted");
+    CHECK(ok && L()->src[0].hasTarget && L()->src[0].target == 77 && L()->src[0].span == 3, "target and range are stored");
+    CHECK(ok && L()->src[1].hasTarget && L()->src[1].span == 0, "range is optional");
+    CHECK(ok && !L()->src[2].hasTarget, "target is optional");
+    CHECK(ok && L()->scr[0].w[CORE2][0].src2 == 2 && L()->scr[0].w[CORE2][0].src3 == 3, "ring values are stored as index + 1");
+    JsonDocument d; toJson(*L(), d);
+    std::string t; serializeJson(d, t);
+    CHECK(t.find("\"src3\":\"s3\"") != std::string::npos && t.find("\"target\":77") != std::string::npos && t.find("\"span\":3") != std::string::npos, "rings and targets are written back");
+    CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"screens\":[{\"id\":\"a\",\"profiles\":{\"core2\":[{\"w\":\"rings\",\"src\":\"s1\",\"src3\":\"zz\",\"x\":0,\"y\":0,\"cw\":8,\"ch\":6}]}}]}", "third value does not exist"), "unknown third value is refused");
+    CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1,\"target\":5,\"span\":-1}],\"screens\":[{\"id\":\"a\",\"profiles\":{}}]}", "range 0 or more"), "negative range is refused");
+  }
   puts("graph tile with a second value");
   {
     const char* two = "{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1,\"label\":\"A\"},{\"id\":\"s2\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":2,\"label\":\"B\"}],\"screens\":[{\"id\":\"a\",\"profiles\":{\"core2\":[{\"w\":\"spark\",\"src\":\"s1\",\"src2\":\"s2\",\"x\":0,\"y\":2,\"cw\":8,\"ch\":3}]}}]}";
