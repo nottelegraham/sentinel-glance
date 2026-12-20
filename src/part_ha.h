@@ -110,6 +110,9 @@ static bool haHistory(const Config& c, const char* host) {
 
 static void haTask(void*) {
   for (int i = 0; i < hadash::PUMPS; i++) haMlDay[i] = NAN;
+#ifdef BOARD_EINK
+  if (ekRtcHistAt) { memcpy(haMlDay, ekRtcMlDay, sizeof haMlDay); haHaveHist = true; }   // from before the last sleep
+#endif
   uint32_t lastPoll = 0, nextHist = 0;
   bool polled = false;
   static Config c;   // large: keep it off the task's stack
@@ -127,8 +130,17 @@ static void haTask(void*) {
     bool ok = haPoll(c, host);
     if (!ok && c.haIp[0] && strcmp(host, c.haIp)) { haUseIp = true; ok = haPoll(c, c.haIp); if (ok) strlcpy(host, c.haIp, sizeof host); }
     else if (ok) haUseIp = !strcmp(host, c.haIp) && c.haIp[0];
-    if (ok && (int32_t)(now - nextHist) >= 0) {
-      nextHist = haHistory(c, host) ? now + HA_HIST_MS : now + 300000;
+#ifdef BOARD_EINK   // the doser history is heavy: read it every 6 h, not on every wake
+    bool histDue = (int32_t)(now - nextHist) >= 0 && timeValid() && (!ekRtcHistAt || (int64_t)time(nullptr) - ekRtcHistAt >= 6 * 3600);
+#else
+    bool histDue = (int32_t)(now - nextHist) >= 0;
+#endif
+    if (ok && histDue) {
+      bool hok = haHistory(c, host);
+      nextHist = hok ? now + HA_HIST_MS : now + 300000;
+#ifdef BOARD_EINK
+      if (hok) { Lock l; memcpy(ekRtcMlDay, haMlDay, sizeof ekRtcMlDay); ekRtcHistAt = time(nullptr); }
+#endif
     }
   }
 }

@@ -10,6 +10,11 @@
 using namespace lgfx::textdatum;
 using M5Canvas = lgfx::LGFX_Sprite;
 
+// kept across deep sleep
+RTC_DATA_ATTR float ekRtcMlDay[5];       // days-left rates from the last doser history
+RTC_DATA_ATTR int64_t ekRtcHistAt = 0;   // when that history was read (epoch seconds), 0 = never
+RTC_DATA_ATTR int ekRtcPage = 0;         // 0 page 1, 1 page 2, 2 settings
+
 // no PSRAM is used on this board: the history rings are kept tiny and live in normal memory
 #define ps_malloc(n) malloc(n)
 

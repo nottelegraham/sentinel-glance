@@ -5,6 +5,7 @@
 // a full clean refresh happens on every page change and at least every 15 minutes.
 #pragma once
 #include "eink_panel.h"
+#include <esp_sleep.h>
 
 constexpr uint32_t EK_BLK = 0x000000, EK_WHT = 0xFFFFFF;
 constexpr int EK_W = 400, EK_H = 300;
@@ -161,6 +162,7 @@ static void ekSettingsPage() {
     else if (otaLatest[0] && versionNewer(otaLatest, FW_VERSION)) snprintf(b, sizeof b, "v%s (update %s ready)", FW_VERSION, otaLatest);
     else snprintf(b, sizeof b, "v%s", FW_VERSION); }
   row("Firmware", b);
+  row("Updates", "every 15 min, sleeps between");
   if (apActive) { snprintf(b, sizeof b, "%s  192.168.8.1", apName); row("Hotspot", b); }
   text("Roller: up = settings, down = page 2, push = home", EK_W / 2, 284, F, EK_BLK, middle_center);
 }
@@ -193,25 +195,52 @@ static int einkRender() {
   return key;
 }
 
+constexpr uint32_t EK_SLEEP_MS = 15UL * 60UL * 1000UL;   // wake, refresh, sleep again
+constexpr uint32_t EK_AWAKE_MS = 3UL * 60UL * 1000UL;    // stay awake this long after plug-in or a roller click
+static uint32_t ekAwakeUntil = 0;
+static bool ekShown = false;     // the first picture with live data (or the give-up picture) is on the panel
+static int ekWake = 0;           // 0 = power-on, 1 = timer, 2 = roller
+static uint32_t ekFallbackMs = 30000;
+
+static bool ekPrev[3];
+
 static void einkUiInit() {
-  pinMode(EK_PIN_UP, INPUT_PULLUP); pinMode(EK_PIN_DOWN, INPUT_PULLUP); pinMode(EK_PIN_PUSH, INPUT_PULLUP);
+  const int pins[3] = {EK_PIN_UP, EK_PIN_DOWN, EK_PIN_PUSH};
+  einkWakePinsRelease();
+  for (int k = 0; k < 3; k++) pinMode(pins[k], INPUT_PULLUP);
+  uint32_t wakeMask = einkWakeMask();   // bit n = GPIO n woke us
+  esp_sleep_wakeup_cause_t cause = esp_sleep_get_wakeup_cause();
+  ekAwakeUntil = millis() + EK_AWAKE_MS;
+  if (cause == ESP_SLEEP_WAKEUP_TIMER) {
+    ekWake = 1; ekFallbackMs = 40000; ekAwakeUntil = 0;
+    ekSettings = (ekRtcPage == 2); haPage = (ekRtcPage == 1);
+  } else if (cause == ESP_SLEEP_WAKEUP_GPIO || cause == ESP_SLEEP_WAKEUP_EXT1 || wakeMask) {
+    ekWake = 2;
+    if (wakeMask & (1u << EK_PIN_UP)) { ekSettings = true; haPage = 0; }
+    else if (wakeMask & (1u << EK_PIN_DOWN)) { ekSettings = false; haPage = 1; }
+    else { ekSettings = false; haPage = 0; }
+  } else {
+    ekWake = 0;
+  }
+  for (int k = 0; k < 3; k++) ekPrev[k] = digitalRead(pins[k]);   // a roller still held from the wake is not a new click
+  Serial.printf("[wake %d, mask %lx]\n", ekWake, (unsigned long)wakeMask);
 }
 
 static void einkRoller() {
-  static bool prev[3] = {true, true, true};
   static uint32_t last = 0;
   const int pins[3] = {EK_PIN_UP, EK_PIN_DOWN, EK_PIN_PUSH};
   for (int k = 0; k < 3; k++) {
     bool lv = digitalRead(pins[k]);
-    if (prev[k] && !lv && millis() - last > 150) {   // falling edge = one click of the roller
+    if (ekPrev[k] && !lv && millis() - last > 150) {   // falling edge = one click of the roller
       last = millis();
       Serial.printf("[roller %s]\n", k == 0 ? "up" : k == 1 ? "down" : "push");
       if (k == 0) { ekSettings = true; }
       else if (k == 1) { ekSettings = false; haPage = 1; }
       else { ekSettings = false; haPage = 0; }
       ekForce = true;
+      ekAwakeUntil = millis() + EK_AWAKE_MS;
     }
-    prev[k] = lv;
+    ekPrev[k] = lv;
   }
 }
 
@@ -221,25 +250,54 @@ static uint32_t ekHash(const uint8_t* p, size_t n) {
   return h;
 }
 
+static void einkSleepNow(int key, uint32_t sinceDataMs) {
+  ekRtcPage = key == 1 ? 1 : (key == 2 ? 2 : 0);
+  uint32_t us = EK_SLEEP_MS > sinceDataMs + 60000 ? (EK_SLEEP_MS - sinceDataMs) : 60000;
+  Serial.printf("[sleep %lu s]\n", (unsigned long)(us / 1000));
+  Serial.flush();
+  WiFi.disconnect(true, false);
+  WiFi.mode(WIFI_OFF);
+  einkDeepSleep((uint64_t)us * 1000ULL, (1ULL << EK_PIN_UP) | (1ULL << EK_PIN_DOWN) | (1ULL << EK_PIN_PUSH));
+}
+
 static void einkLoop() {
-  static uint32_t lastRender = 0, lastPanel = 0, lastFull = 0, lastHash = 0;
+  static uint32_t lastRender = 0, lastPanel = 0, lastFull = 0, lastHash = 0, lastDataMs = 0;
   static bool pushedFresh = false;
   static int lastKey = -1;
   einkRoller();
   updateGlow();
   uint32_t now = millis();
+  if (!ekShown) {   // wait for live data before the first redraw (the old picture stays on the panel meanwhile)
+    if (now - lastRender < 1000) { delay(20); return; }
+    lastRender = now;
+    int key = einkRender();
+    if (ekFresh || now > ekFallbackMs) {
+      einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, true);
+      lastFull = lastPanel = lastDataMs = millis(); lastHash = ekHash((const uint8_t*)cv.getBuffer(), (size_t)EK_W * EK_H);
+      lastKey = key; pushedFresh = ekFresh; ekShown = true; ekForce = false;
+    }
+    return;
+  }
   bool force = ekForce;
-  if (!force && lastKey >= 0 && now - lastRender < (now < 180000 ? 3000u : 10000u)) { delay(20); return; }
+  if (!force && now - lastRender < (now < 180000 ? 3000u : 10000u)) { delay(20); return; }
   ekForce = false; lastRender = now;
   int key = einkRender();
   uint32_t h = ekHash((const uint8_t*)cv.getBuffer(), (size_t)EK_W * EK_H);
-  if (lastKey < 0 || key != lastKey || force) {
+  if (key != lastKey || force) {
     einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, true);   // new page: full clean refresh
     lastFull = lastPanel = millis(); lastHash = h; lastKey = key; pushedFresh = ekFresh;
+    if (ekFresh) lastDataMs = millis();
   } else if (h != lastHash && now - lastPanel >= (ekFresh != pushedFresh || now < 180000 ? 8000u : 60000u)) {
     bool full = now - lastFull >= 15UL * 60000UL;
     einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, full);
     if (full) lastFull = millis();
     lastPanel = millis(); lastHash = h; pushedFresh = ekFresh;
+    if (ekFresh) lastDataMs = millis();
+  }
+  // sleep once the awake window is over: never while the setup hotspot is the only way in, or during an update
+  bool setupOnly = apActive && !staUp && !sc.ssid[0];
+  if (!setupOnly && otaProgress < 0 && !otaInstallReq && (int32_t)(ekAwakeUntil - millis()) <= 0) {
+    if (h != lastHash) einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, true);   // leave the newest picture behind
+    einkSleepNow(key, millis() - lastDataMs);
   }
 }
