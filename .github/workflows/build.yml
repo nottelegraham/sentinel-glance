@@ -59,7 +59,7 @@ jobs:
           for e in aitrip; do
             cp .pio/build/$e/firmware.bin out/firmware-$e.bin
             python -m esptool --chip esp32s3 merge_bin -o out/sentinel-glance-$e-full.bin \
-              --flash_mode qio --flash_size 8MB \
+              --flash_mode dio --flash_freq 40m --flash_size 8MB \
               0x0 .pio/build/$e/bootloader.bin \
               0x8000 .pio/build/$e/partitions.bin \
               0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
