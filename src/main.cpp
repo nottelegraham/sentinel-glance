@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.10.2";
+static const char* FW_VERSION = "0.10.3";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -235,6 +235,10 @@ void loop() {
     if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
     if (M5.BtnC.wasClicked()) { haPage = 1; touchAt = millis(); }
     if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) { haPage ^= 1; touchAt = millis(); }
+  }
+  else if (screen != HOME && screen != SETUP && haDashActive() && (int32_t)(swallowUntil - millis()) <= 0) {   // from any other screen: B = page 1, C = page 2
+    if (M5.BtnB.wasClicked()) { haPage = 0; screen = HOME; touchAt = millis(); }
+    if (M5.BtnC.wasClicked()) { haPage = 1; screen = HOME; touchAt = millis(); }
   }
   // Home alternates tiles / doser page every rotateSec; a touch pauses it for a minute
   uint32_t nowMs = millis();
