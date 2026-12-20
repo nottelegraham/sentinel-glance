@@ -11,6 +11,7 @@ constexpr int EK_W = 400, EK_H = 300;
 constexpr int EK_PIN_UP = 6, EK_PIN_DOWN = 4, EK_PIN_PUSH = 5;   // roller: up, down, push (active low)
 bool ekSettings = false;
 volatile bool ekForce = false;
+static bool ekFresh = false;   // did the last render have live Home Assistant data
 
 static void ekDots(int n, int cur, int cx, int y) {   // page dots: filled = this page
   int x0 = cx - (n - 1) * 8;
@@ -181,6 +182,7 @@ static int einkRender() {
   hadash::Values v; float mlDay[hadash::PUMPS]; uint32_t at;
   { Lock l; v = haVals; at = haValsAt; memcpy(mlDay, haMlDay, sizeof mlDay); }
   bool fresh = at && (uint32_t)(millis() - at) < HA_STALE_MS;
+  ekFresh = fresh;
   cv.fillScreen(C(EK_WHT));
   bool setupOnly = apActive && !staUp && !sc.ssid[0];
   int key;
@@ -221,22 +223,23 @@ static uint32_t ekHash(const uint8_t* p, size_t n) {
 
 static void einkLoop() {
   static uint32_t lastRender = 0, lastPanel = 0, lastFull = 0, lastHash = 0;
+  static bool pushedFresh = false;
   static int lastKey = -1;
   einkRoller();
   updateGlow();
   uint32_t now = millis();
   bool force = ekForce;
-  if (!force && lastKey >= 0 && now - lastRender < 10000) { delay(20); return; }
+  if (!force && lastKey >= 0 && now - lastRender < (now < 180000 ? 3000u : 10000u)) { delay(20); return; }
   ekForce = false; lastRender = now;
   int key = einkRender();
   uint32_t h = ekHash((const uint8_t*)cv.getBuffer(), (size_t)EK_W * EK_H);
   if (lastKey < 0 || key != lastKey || force) {
     einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, true);   // new page: full clean refresh
-    lastFull = lastPanel = millis(); lastHash = h; lastKey = key;
-  } else if (h != lastHash && now - lastPanel >= 60000) {
+    lastFull = lastPanel = millis(); lastHash = h; lastKey = key; pushedFresh = ekFresh;
+  } else if (h != lastHash && now - lastPanel >= (ekFresh != pushedFresh || now < 180000 ? 8000u : 60000u)) {
     bool full = now - lastFull >= 15UL * 60000UL;
     einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, full);
     if (full) lastFull = millis();
-    lastPanel = millis(); lastHash = h;
+    lastPanel = millis(); lastHash = h; pushedFresh = ekFresh;
   }
 }
