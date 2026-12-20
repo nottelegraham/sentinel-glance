@@ -8,6 +8,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cstdarg>
 #include "ghl_api.h"
 
 namespace layout {
@@ -120,8 +121,12 @@ inline bool textOk(const char* s, size_t cap) {
   return true;
 }
 
-inline bool fail(char* err, size_t errN, const char* fmt, int a = 0, int b = 0, const char* s = "") {
-  if (err && errN) snprintf(err, errN, fmt, a, b, s);
+// printf-style: pass exactly the arguments the format uses, in order.
+#if defined(__GNUC__)
+__attribute__((format(printf, 3, 4)))
+#endif
+inline bool fail(char* err, size_t errN, const char* fmt, ...) {
+  if (err && errN) { va_list ap; va_start(ap, fmt); vsnprintf(err, errN, fmt, ap); va_end(ap); }
   return false;
 }
 
@@ -208,12 +213,12 @@ inline bool fromJson(Layout& out, JsonVariantConst doc, char* err = nullptr, siz
     if (!doc["thresholds"].is<JsonObjectConst>()) return fail(err, errN, "thresholds is not an object");
     for (JsonPairConst kv : doc["thresholds"].as<JsonObjectConst>()) {
       int i = findSource(out, kv.key().c_str());
-      if (i < 0) return fail(err, errN, "limits for unknown source %s", 0, 0, kv.key().c_str());
+      if (i < 0) return fail(err, errN, "limits for unknown source %s", kv.key().c_str());
       Source& s = out.src[i];
       if (!kv.value()["low"].isNull()) { s.hasLow = true; s.low = kv.value()["low"].as<float>(); }
       if (!kv.value()["high"].isNull()) { s.hasHigh = true; s.high = kv.value()["high"].as<float>(); }
-      if (!std::isfinite(s.low) || !std::isfinite(s.high)) return fail(err, errN, "limits for %s are not numbers", 0, 0, s.id);
-      if (s.hasLow && s.hasHigh && s.low >= s.high) return fail(err, errN, "limits for %s: low must be below high", 0, 0, s.id);
+      if (!std::isfinite(s.low) || !std::isfinite(s.high)) return fail(err, errN, "limits for %s are not numbers", s.id);
+      if (s.hasLow && s.hasHigh && s.low >= s.high) return fail(err, errN, "limits for %s: low must be below high", s.id);
     }
   }
 

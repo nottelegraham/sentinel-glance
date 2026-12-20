@@ -177,18 +177,6 @@ static void setupWeb() {
   });
   // ---- screen layout (the web editor at /editor reads and writes these) ----
   server.on("/editor", HTTP_GET, [] { server.send_P(200, "text/html", EDITOR_PAGE); });
-  server.on("/api/discover", HTTP_POST, [] {   // start a search for Apex and Aquarino units on this network
-    if (!discoverStart()) { server.send(409, "application/json", "{\"error\":\"busy or not on Wi-Fi\"}"); return; }
-    server.send(202, "application/json", "{\"ok\":true}");
-  });
-  server.on("/api/discover", HTTP_GET, [] {
-    JsonDocument d;
-    { Lock l;
-      d["state"] = (int)disc.state; d["checked"] = (int)disc.checked; d["total"] = (int)disc.total; d["range"] = disc.range;
-      JsonArray a = d["results"].to<JsonArray>();
-      for (int i = 0; i < disc.nres; i++) { JsonObject o = a.add<JsonObject>(); o["host"] = disc.res[i].host; o["kind"] = String(disc.res[i].kind); o["name"] = disc.res[i].name; } }
-    sendJson(d);
-  });
   server.on("/api/apex/points", HTTP_GET, [] {   // ?d=1..6: the Apex's pickable points, for the editor's browse list
     int d = server.hasArg("d") ? server.arg("d").toInt() - 1 : -1;
     if (d < 0 || d >= MAX_DEVICES) { server.send(400, "application/json", "{\"error\":\"bad controller\"}"); return; }

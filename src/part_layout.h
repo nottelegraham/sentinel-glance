@@ -43,7 +43,8 @@ static void layoutFromTiles(layout::Layout& out) {
       strlcpy(o.unit, s.unit, sizeof o.unit);
       o.capacityML = c.capacityML;
       o.alarmMask = c.alarmMask;
-      o.hasLow = o.hasHigh = c.useLimits;
+      o.hasLow = c.useLimits;
+      o.hasHigh = c.useLimits && !o.isPump;   // a pump tile only has a low alarm; its stored high of 0 means none
       o.low = c.low; o.high = c.high;
       o.color = c.color;
     }

@@ -97,6 +97,8 @@ int main() {
 
   puts("refuses bad input, with a reason");
   CHECK(refused("[]", "not an object"), "not an object");
+  CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"thresholds\":{\"s1\":{\"low\":5,\"high\":2}},\"screens\":[{\"id\":\"a\"}]}", "limits for s1: low must be below high"), "limit message names the source");
+  CHECK(refused("{\"version\":2,\"sources\":[{\"id\":\"s1\",\"device\":\"d1\",\"kind\":\"reg\",\"reg\":1}],\"thresholds\":{\"zz\":{\"low\":5}},\"screens\":[{\"id\":\"a\"}]}", "unknown source zz"), "unknown-source message names the key");
   CHECK(refused("{\"version\":1,\"screens\":[]}", "version"), "wrong version");
   CHECK(refused("{\"version\":2,\"screens\":[]}", "at least one screen"), "no screens");
   CHECK(refused("{\"version\":2}", "at least one screen"), "screens missing");

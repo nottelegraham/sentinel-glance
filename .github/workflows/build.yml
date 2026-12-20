@@ -42,8 +42,6 @@ jobs:
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o point_lookup_test test/point_lookup_test.cpp && ./point_lookup_test
       - name: Read-limit tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o bounded_test test/bounded_test.cpp && ./bounded_test
-      - name: Network search tests
-        run: g++ -std=c++17 -Wall -Wextra -o discovery_scan_test test/discovery_scan_test.cpp && ./discovery_scan_test
       - name: Collect binaries
         run: |
           mkdir out
@@ -56,11 +54,6 @@ jobs:
             0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
             0x10000 .pio/build/core2/firmware.bin
           (cd out && sha256sum *.bin > SHA256SUMS)
-      - name: Decode a crash backtrace
-        run: |
-          A2L=$(ls ~/.platformio/packages/toolchain-xtensa-esp32/bin/xtensa-esp32-elf-addr2line)
-          { echo "ELF sha: $(python -m esptool --chip esp32 image_info .pio/build/core2/firmware.bin | grep -i 'sha' | head -2)"; "$A2L" -pfiaC -e .pio/build/core2/firmware.elf $(cat tools/crash_addrs.txt); } > out/crash-decoded.txt 2>&1 || true
-          cat out/crash-decoded.txt
       - uses: actions/upload-artifact@v4
         with:
           name: sentinel-glance-${{ github.sha }}
