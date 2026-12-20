@@ -113,6 +113,9 @@ struct AitripM5 {
     bool down = false;
     int startX = 0, startY = 0, lastX = 0, lastY = 0;
     uint32_t startMs = 0;
+    uint32_t touches = 0;   // diagnostics: shown by /api/status
+    int lastRawX() const { return lastX; }
+    int lastRawY() const { return lastY; }
     AitripTouchDetail getDetail() const { return d; }
     void poll() {
       d.pressed_ = d.clicked_ = d.flicked_ = false;
@@ -121,7 +124,7 @@ struct AitripM5 {
       bool now = disp && disp->getTouch(&tx, &ty);
       if (now) {
         lastX = tx; lastY = ty;
-        if (!down) { down = true; startX = tx; startY = ty; startMs = millis(); d.pressed_ = true; }
+        if (!down) { down = true; touches++; startX = tx; startY = ty; startMs = millis(); d.pressed_ = true; }
         d.x = tx; d.y = ty;
       } else if (down) {
         down = false;

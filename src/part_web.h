@@ -253,6 +253,9 @@ static void setupWeb() {
     JsonDocument d;
     {
       Lock l;
+#ifdef BOARD_AITRIP
+      d["touch"]["n"] = M5.Touch.touches; d["touch"]["x"] = M5.Touch.lastRawX(); d["touch"]["y"] = M5.Touch.lastRawY();
+#endif
       JsonArray t = d["tiles"].to<JsonArray>();
       for (int i = 0; i < NUM_TILES; i++) {
         JsonObject o = t.add<JsonObject>();
