@@ -51,13 +51,15 @@ static void drawHaPage1(const hadash::Values& v, bool fresh) {
   char b[40] = "";
   if (timeValid()) { time_t t = time(nullptr); tm lt; localtime_r(&t, &lt); strftime(b, sizeof b, "%b %d", &lt); }
   text(b, 98, 21, &fonts::Font2, COL_MUTE, middle_left);
+  cv.setFont(&fonts::Font2); int dateEnd = 98 + cv.textWidth(b);
   char wl[16], w[40] = "";
-  if (fresh && !isnan(v.wxTemp)) {
+  if (fresh && !isnan(v.wxTemp)) {   // bold temperature, centred between the date and the status pill
+    int gap = 222 - dateEnd - 8;
     hadash::weatherLabel(v.wx, wl, sizeof wl);
     snprintf(w, sizeof w, "%d F %s", (int)lroundf(v.wxTemp), wl);
-    cv.setFont(&fonts::Font2);
-    if (cv.textWidth(w) > 70) snprintf(w, sizeof w, "%d F", (int)lroundf(v.wxTemp));
-    text(w, 144, 21, &fonts::Font2, COL_INK, middle_left);
+    cv.setFont(&fonts::FreeSansBold9pt7b);
+    if (cv.textWidth(w) > gap) snprintf(w, sizeof w, "%d F", (int)lroundf(v.wxTemp));
+    text(w, (dateEnd + 222) / 2, 21, &fonts::FreeSansBold9pt7b, COL_INK, middle_center);
   }
   const char* pill = "Reef normal"; uint32_t pc = HA_GREEN; char pb[16];
   if (alarmCount) { snprintf(pb, sizeof pb, "%d alarm%s", alarmCount, alarmCount == 1 ? "" : "s"); pill = pb; pc = COL_RED; }
