@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
 #include <strings.h>
 
 namespace pointlookup {
@@ -124,6 +125,13 @@ inline bool lookup(JsonObjectConst root, const char* id, double& out) {
   return false;
 }
 
+// ArduinoJson copies a String (Arduino) or std::string into the document; a bare const char* it would only point at.
+#ifdef ARDUINO
+typedef String Owned;
+#else
+typedef std::string Owned;
+#endif
+
 // Every point a person can pick, for the editor's browse list: id, name, type and a short current value.
 inline void list(JsonObjectConst root, JsonArray out) {
   JsonObjectConst b = root["istat"].is<JsonObjectConst>() ? root["istat"].as<JsonObjectConst>() : root;
@@ -131,9 +139,9 @@ inline void list(JsonObjectConst root, JsonArray out) {
     if (out.size() >= 160) return;
     JsonObject o = out.add<JsonObject>();
     // ids are built in a stack buffer and names live in the transient status document, so copy all three
-    o["id"] = JsonString(id, JsonString::Copied);
-    o["name"] = JsonString(name ? name : "", JsonString::Copied);
-    o["type"] = JsonString(type ? type : "", JsonString::Copied);
+    o["id"] = Owned(id);
+    o["name"] = Owned(name ? name : "");
+    o["type"] = Owned(type ? type : "");
     if (hasV) o["value"] = v; else o["value"] = nullptr;
   };
   char id[48];
