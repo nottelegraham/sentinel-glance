@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.10.1";
+static const char* FW_VERSION = "0.10.2";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -229,10 +229,11 @@ void loop() {
   if (night && awake && anyPress) wakeUntil = millis() + 60000;
   if (td.wasClicked() && (int32_t)(swallowUntil - millis()) <= 0) { touchAt = millis(); tap(td.x, td.y); }
 
-  if (screen == HOME && haDashActive() && (int32_t)(swallowUntil - millis()) <= 0) {   // dashboard: A = other page, B = page 1, C = menu, swipe = other page
-    if (M5.BtnA.wasClicked()) { haPage ^= 1; touchAt = millis(); }
+  bool btnAUsed = false;   // A already opened the menu this frame: do not also treat it as Back
+  if (screen == HOME && haDashActive() && (int32_t)(swallowUntil - millis()) <= 0) {   // dashboard: A = menu, B = page 1, C = page 2, swipe = other page
+    if (M5.BtnA.wasClicked()) { screen = MENU; btnAUsed = true; touchAt = millis(); }
     if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
-    if (M5.BtnC.wasClicked()) { screen = MENU; touchAt = millis(); }
+    if (M5.BtnC.wasClicked()) { haPage = 1; touchAt = millis(); }
     if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) { haPage ^= 1; touchAt = millis(); }
   }
   // Home alternates tiles / doser page every rotateSec; a touch pauses it for a minute
@@ -241,7 +242,7 @@ void loop() {
   else if (screen == HOME && sc.rotateSec && nowMs - touchAt > 60000 && nowMs - pageAt >= sc.rotateSec * 1000UL) {
     homePage ^= 1; pageAt = nowMs;
   }
-  if (M5.BtnA.wasClicked() && (int32_t)(swallowUntil - millis()) <= 0 && screen != HOME && screen != SETUP)
+  if (M5.BtnA.wasClicked() && !btnAUsed && (int32_t)(swallowUntil - millis()) <= 0 && screen != HOME && screen != SETUP)
     screen = (screen == DETAIL || screen == MENU) ? HOME : (screen == ALARMS ? alarmsFrom : MENU);
 
   cv.fillScreen(C(COL_BG));

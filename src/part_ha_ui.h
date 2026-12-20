@@ -1,7 +1,7 @@
 // Sentinel Glance: Home Assistant two-page dashboard for the Core2 (320 x 240).
 // Page 1: status bar, four range circles (temp, pH, alk, heater) and three tiles (room, CO2, power).
 // Page 2: the five doser containers as vertical bars with "N d left".
-// Buttons under the screen: A = other page, B = page 1, C = menu. A swipe also changes page.
+// Buttons under the screen: A = menu, B = page 1, C = page 2. A swipe also changes page.
 #pragma once
 
 int haPage = 0;   // 0 or 1
