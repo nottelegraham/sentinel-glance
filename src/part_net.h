@@ -309,6 +309,10 @@ static void readDoser(int i) {
   else strlcpy(dev[i].status, "no answer on 10001", 40);
 }
 
+// Where the network task is right now. If it stays in one place for 4 s, loop() prints it, so a hang can be located.
+static volatile const char* netWhere = "start";
+static volatile uint32_t netWhereAt = 0;
+#define NW(x) do { netWhere = (x); netWhereAt = millis(); } while (0)
 static void netTask(void*) {
   for (int i = 0; i < MAX_DEVICES; i++)
   {
@@ -335,7 +339,7 @@ static void netTask(void*) {
   for (;;) {
     uint32_t now = millis();
     if (apActive) dns.processNextRequest();
-    server.handleClient();
+    NW("web"); server.handleClient();
 
     if (rebootPending) { flushFine(); delay(1500); ESP.restart(); }
     if (apRequest) { apRequest = false; startAP(false); }
@@ -368,12 +372,16 @@ static void netTask(void*) {
     bool daily; { Lock l; daily = cfg.otaCheck; }
     if (up && (otaCheckReq || (daily && nextOtaCheck && (int32_t)(now - nextOtaCheck) >= 0))) {
       otaCheckReq = false; nextOtaCheck = millis() + 86400000UL;
-      otaCheckGithub();
+      NW("otaCheck"); otaCheckGithub();
     }
     if (up && otaInstallReq) { otaInstallReq = false; otaInstallGithub(); }
 
     if (up) {
-      for (int i = 0; i < MAX_DEVICES; i++) { pumpDevice(i); apiDevice(i); apexDevice(i); aquarinoDevice(i); }
+      for (int i = 0; i < MAX_DEVICES; i++) {
+        NW("pumpDevice"); pumpDevice(i); NW("apiDevice"); apiDevice(i);
+        NW("apexDevice"); apexDevice(i); NW("aquarinoDevice"); aquarinoDevice(i);
+      }
+      NW("slot");
 
       // Slot scheduler: every 30 s hand the turn to the next enabled controller.
       now = millis();
@@ -389,12 +397,12 @@ static void netTask(void*) {
       // Send as soon as the controller's socket is up, within the first 15 s of its slot.
       if (!slotSent) {
         bool isDoser; { Lock l; isDoser = cfg.dev[slotDev].type == DEV_DOSER; }
-        if (isDoser) { readDoser(slotDev); slotSent = true; }
+        if (isDoser) { NW("readDoser"); readDoser(slotDev); slotSent = true; }
         else if (now - slotStart < SLOT_SEND_WINDOW_MS && sendRead(slotDev)) slotSent = true;
       }
     }
 
-    historyTick();   // one point per minute per tile (NaN when there's no fresh reading)
+    NW("history"); historyTick();   // one point per minute per tile (NaN when there's no fresh reading)
     vTaskDelay(pdMS_TO_TICKS(5));
   }
 }

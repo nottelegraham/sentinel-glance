@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.7.2";
+static const char* FW_VERSION = "0.7.3";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -184,6 +184,11 @@ void setup() {
 static uint32_t swallowUntil = 0;   // the touch that wakes the screen at night does nothing else
 
 void loop() {
+  {   // a stuck network task: say where, once per stall
+    static uint32_t lastAt = 0;
+    uint32_t at = netWhereAt;
+    if (at && (uint32_t)(millis() - at) > 4000 && at != lastAt) { lastAt = at; Serial.printf("[net stuck 4 s in: %s]\n", (const char*)netWhere); }
+  }
   M5.update();
   takeSnapshot();
   evaluateAlarms();
