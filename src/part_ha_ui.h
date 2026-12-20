@@ -47,25 +47,37 @@ static void haTile(int x, int y, const char* name, const char* big, const char* 
 static void drawHaPage1(const hadash::Values& v, bool fresh) {
   // status bar
   cv.fillRoundRect(7, 6, 306, 30, 8, C(COL_CARD));
-  drawClock(15, 21, middle_left, &fonts::FreeSansBold9pt7b, COL_INK);
-  char b[40] = "";
-  if (timeValid()) { time_t t = time(nullptr); tm lt; localtime_r(&t, &lt); strftime(b, sizeof b, "%b %d", &lt); }
-  text(b, 98, 21, &fonts::Font2, COL_MUTE, middle_left);
-  cv.setFont(&fonts::Font2); int dateEnd = 98 + cv.textWidth(b);
-  char wl[16], w[40] = "";
-  if (fresh && !isnan(v.wxTemp)) {   // bold temperature, centred between the date and the status pill
-    int gap = 222 - dateEnd - 8;
-    hadash::weatherLabel(v.wx, wl, sizeof wl);
-    snprintf(w, sizeof w, "%d F %s", (int)lroundf(v.wxTemp), wl);
-    cv.setFont(&fonts::FreeSansBold9pt7b);
-    if (cv.textWidth(w) > gap) snprintf(w, sizeof w, "%d F", (int)lroundf(v.wxTemp));
-    text(w, (dateEnd + 222) / 2, 21, &fonts::FreeSansBold9pt7b, COL_INK, middle_center);
+  const lgfx::IFont* BF = &fonts::FreeSansBold9pt7b;
+  char ck[16] = "--:--", b[40] = "";
+  if (timeValid()) {
+    time_t t = time(nullptr); tm lt; localtime_r(&t, &lt);
+    if (sc.clock24) strftime(ck, sizeof ck, "%H:%M", &lt);
+    else { int h = lt.tm_hour % 12; if (!h) h = 12; snprintf(ck, sizeof ck, "%d:%02d %s", h, lt.tm_min, lt.tm_hour < 12 ? "AM" : "PM"); }
+    strftime(b, sizeof b, "%b %d", &lt);
   }
   const char* pill = "Reef normal"; uint32_t pc = HA_GREEN; char pb[16];
   if (alarmCount) { snprintf(pb, sizeof pb, "%d alarm%s", alarmCount, alarmCount == 1 ? "" : "s"); pill = pb; pc = COL_RED; }
   else if (!fresh) { pill = "HA offline"; pc = COL_AMBER; }
-  cv.fillRoundRect(222, 11, 85, 20, 10, C(pc));
-  fitText(pill, 264, 21, 78, 0xFFFFFF, middle_center);
+  // four items (time, date, weather, pill) spread with equal gaps between 15 and 305
+  const int L = 15, R = 305, PW = 85;
+  cv.setFont(BF);
+  int wClk = cv.textWidth(ck), wDate = cv.textWidth(b);
+  char w[40] = "";
+  int wWx = 0;
+  if (fresh && !isnan(v.wxTemp)) {
+    char wl[16]; hadash::weatherLabel(v.wx, wl, sizeof wl);
+    snprintf(w, sizeof w, "%d F %s", (int)lroundf(v.wxTemp), wl);
+    if (R - L - wClk - wDate - PW - cv.textWidth(w) < 3 * 6) snprintf(w, sizeof w, "%d F", (int)lroundf(v.wxTemp));
+    wWx = cv.textWidth(w);
+  }
+  int n = wWx ? 4 : 3;
+  int gap = (R - L - wClk - wDate - wWx - PW) / (n - 1);
+  int x = L;
+  text(ck, x, 21, BF, COL_INK, middle_left); x += wClk + gap;
+  text(b, x, 21, BF, COL_INK, middle_left); x += wDate + gap;
+  if (wWx) { text(w, x, 21, BF, COL_INK, middle_left); x += wWx + gap; }
+  cv.fillRoundRect(x, 11, PW, 20, 10, C(pc));
+  fitText(pill, x + PW / 2, 21, PW - 7, 0xFFFFFF, middle_center);
 
   char val[24], rng[24];
   snprintf(val, sizeof val, "%.1f", v.tank); haRing(7, 42, "Temp", v.tank, 74, 80, 77, true, 0x6DBE5A, COL_LINE, val, "74-80 F", fresh && !isnan(v.tank));

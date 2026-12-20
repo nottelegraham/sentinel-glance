@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.10.4";
+static const char* FW_VERSION = "0.10.5";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
