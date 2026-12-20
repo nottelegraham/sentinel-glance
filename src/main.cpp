@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.11.2";
+static const char* FW_VERSION = "0.11.3";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 #ifdef BOARD_AITRIP
 static const char* FW_ASSET = "firmware-aitrip.bin";
@@ -238,9 +238,9 @@ void loop() {
     if (M5.BtnA.wasClicked()) { screen = MENU; btnAUsed = true; touchAt = millis(); }
     if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
     if (M5.BtnC.wasClicked()) { haPage = 1; touchAt = millis(); }
-#ifdef BOARD_AITRIP   // no screen buttons on this board: swipe left = settings menu, swipe right = the other page
+#ifdef BOARD_AITRIP   // no screen buttons on this board: swipe right = settings menu, swipe left = the other page
     if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) {
-      if (td.distanceX() < 0) { screen = MENU; btnAUsed = true; } else haPage ^= 1;
+      if (td.distanceX() > 0) { screen = MENU; btnAUsed = true; } else haPage ^= 1;
       touchAt = millis();
     }
 #else
