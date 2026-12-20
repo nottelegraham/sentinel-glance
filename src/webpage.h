@@ -33,7 +33,7 @@ button.danger{background:#fff;color:var(--red);border:1px solid var(--red)}butto
 </section>
 
 <section><h2>Controllers</h2><small>Up to six. ProfiLux covers the ProfiLux Mini, ProfiLux Light Wi-Fi and ProfiLux 4. Give each one a fixed IP address in your router. One controller is read every 30 s, in turn.</small>
-<div id="devs"></div><p><button class="ghost small" id="addDev" type="button">Add controller</button></p></section>
+<div id="devs"></div><p><button class="ghost small" id="addDev" type="button">Add controller</button> <button class="ghost small" id="findDev" type="button">Find Apex and Aquarino on my network</button></p><div id="found"></div></section>
 
 <section><h2>Doser pumps</h2><small>Shown pumps appear on the Doser page, which alternates with the tiles (up to six rows across all dosers). Percent full = remaining volume ÷ container size. Container 0 shows mL instead. Low % 0 = no alarm.</small>
 <div id="pumps"></div>
@@ -107,6 +107,15 @@ o[e.dataset.k]=e.type=="checkbox"?e.checked:e.dataset.n!==undefined?Number(e.val
 cfg.tiles.forEach(t=>{if(t.preset==7&&t.pump)t.reg=t.pump;delete t.pump;if(t.alarmBits!==undefined){t.alarmMask=mask(t.alarmBits);delete t.alarmBits}})}
 fetch("/api/config").then(r=>r.json()).then(j=>{cfg=j;render()});
 $("#addDev").onclick=()=>{collect();const d=cfg.devices.find(d=>!d._shown);if(d){d._shown=true;d.enabled=true;if(!d.name)d.name="Controller";}render()};
+let foundList=[];
+function drawFound(st){const f=$("#found");if(!st){f.innerHTML="";return}
+let h="<small>"+(st.state==1?"Searching "+esc(st.range||"your network")+": "+st.checked+" of "+st.total+" addresses checked...":st.state==3?"Search stopped early (the network changed or it took too long). Found so far:":st.state==2?(st.results.length?"Search finished.":"Search finished. No Apex or Aquarino answered. Add it by address; a newer Apex that needs a login is not found by the search."):"")+"</small>";
+h+=st.results.map((x,i)=>`<div class="row" style="margin:6px 0"><span>${x.kind=="Q"?"Aquarino KH":x.kind=="A"?"Neptune Apex":"Web server with a login prompt (maybe an Apex)"}: <b>${esc(x.name)}</b> at ${esc(x.host)}</span> <button class="ghost small" type="button" data-use="${i}">Use</button></div>`).join("");
+f.innerHTML=h;foundList=st.results;
+f.querySelectorAll("[data-use]").forEach(b=>b.onclick=()=>{collect();const x=foundList[b.dataset.use];const d=cfg.devices.find(d=>!d._shown);if(!d){$("#msg").textContent="All controller slots are in use";return}
+d._shown=true;d.enabled=true;d.host=x.host;d.type=x.kind=="Q"?4:3;d.name=(x.kind=="Q"?"Aquarino":"Apex").slice(0,15);render();drawFound(st)})}
+$("#findDev").onclick=async()=>{const r=await fetch("/api/discover",{method:"POST"});if(!r.ok){$("#found").innerHTML="<small>Could not start a search. Is the Glance on your Wi-Fi?</small>";return}
+const tick=async()=>{const st=await (await fetch("/api/discover")).json();drawFound(st);if(st.state==1)setTimeout(tick,2000)};tick()};
 $("#scan").onclick=async()=>{$("#msg").textContent="Scanning…";const l=await (await fetch("/api/scan")).json();
 $("#nets").innerHTML=l.map(n=>`<option value="${esc(n)}">`).join("");$("#msg").textContent=l.length+" networks found"};
 $("#save").onclick=async()=>{collect();$("#msg").textContent="Saving…";

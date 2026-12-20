@@ -40,6 +40,10 @@ jobs:
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_eval_test test/layout_eval_test.cpp && ./layout_eval_test
       - name: Apex and Aquarino lookup tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o point_lookup_test test/point_lookup_test.cpp && ./point_lookup_test
+      - name: Read-limit tests
+        run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o bounded_test test/bounded_test.cpp && ./bounded_test
+      - name: Network search tests
+        run: g++ -std=c++17 -Wall -Wextra -o discovery_scan_test test/discovery_scan_test.cpp && ./discovery_scan_test
       - name: Collect binaries
         run: |
           mkdir out

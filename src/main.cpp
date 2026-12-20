@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.7.0";
+static const char* FW_VERSION = "0.7.1";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -141,6 +141,7 @@ static void systemToRtc() {
 #include "part_history.h"   // 7-day and 90-day history (ring buffers, flash logs)
 #include "part_layout.h"   // saved screen layout (sources and screens) in LittleFS
 #include "part_poll.h"   // Neptune Apex and Aquarino KH readers
+#include "part_discover.h"   // find Apex and Aquarino units on the network
 #include "part_web.h"   // Wi-Fi access point, GitHub update, setup web server
 #include "part_net.h"   // controller identity, polling, doser reads, network task
 #include "part_ui_core2.h"   // Core2 display: drawing, screens, touch input, alarm glow
