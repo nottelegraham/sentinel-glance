@@ -2,7 +2,7 @@ name: Build firmware
 
 on:
   push:
-    branches: [main]
+    branches: [main, aitrip-board]
     tags: ['v*']
   pull_request:
 
