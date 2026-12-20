@@ -1,6 +1,6 @@
 // Sentinel Glance: four-tile at-a-glance display for GHL ProfiLux controllers (Mini, Light Wi-Fi, ProfiLux 4)
 // and GHL Master Doser 2.1, up to six devices.
-// Hardware: M5Stack Core2, plus a NeoPixel alarm light inside the back (G25) or on Port A (G32 / G33).
+// Hardware: M5Stack Core2 or an AITRIP ESP32-S3 2.8" touchscreen module (see board.h), plus a NeoPixel alarm light inside the back (G25) or on Port A (G32 / G33).
 // Read-only: the Glance only sends register READ requests. It never writes to a controller.
 //
 //   Home      : clock, hamburger menu, alarm bell, four tiles. Tap a tile for its graph.
@@ -9,7 +9,7 @@
 //   Setup page: http://<glance-ip>/  (or 192.168.8.1 on the "Glance-xxxx" hotspot)
 //   Updates   : upload a firmware .bin on the setup page, or install the latest GitHub release from it.
 
-#include <M5Unified.h>
+#include "board.h"
 #include <WiFi.h>
 #include <WebServer.h>
 #include <DNSServer.h>
@@ -28,9 +28,13 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.10.5";
+static const char* FW_VERSION = "0.11.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
+#ifdef BOARD_AITRIP
+static const char* FW_ASSET = "firmware-aitrip.bin";
+#else
 static const char* FW_ASSET = "firmware.bin";
+#endif
 
 // ---------- timing ----------
 // One controller is read per 30 s slot, in turn across the enabled controllers.
@@ -235,6 +239,12 @@ void loop() {
     if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
     if (M5.BtnC.wasClicked()) { haPage = 1; touchAt = millis(); }
     if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) { haPage ^= 1; touchAt = millis(); }
+#ifdef BOARD_AITRIP   // no screen buttons on this board: tap the left of the header bar for the menu, the right of it flips the page
+    if (td.wasClicked() && td.y < 40) {
+      if (td.x < 160) { screen = MENU; btnAUsed = true; } else haPage ^= 1;
+      touchAt = millis();
+    }
+#endif
   }
   else if (screen != HOME && screen != SETUP && haDashActive() && (int32_t)(swallowUntil - millis()) <= 0) {   // from any other screen: B = page 1, C = page 2
     if (M5.BtnB.wasClicked()) { haPage = 0; screen = HOME; touchAt = millis(); }

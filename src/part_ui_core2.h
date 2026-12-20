@@ -791,8 +791,10 @@ static void drawAbout() {
     else strlcpy(b, otaStatus, sizeof b); }
   if (b[0]) text(b, 20, 160, &fonts::Font2, COL_ACC, top_left);
   text("TelegrahamTested", 20, 180, &fonts::FreeSansBold9pt7b, COL_ACC, top_left);
+#ifndef BOARD_AITRIP   // the AITRIP module has no battery gauge
   snprintf(b, sizeof b, "Battery %d%%  %s", M5.Power.getBatteryLevel(), M5.Power.isCharging() ? "charging" : "");
   text(b, 20, 204, &fonts::Font2, COL_MUTE, top_left);
+#endif
 }
 
 static void drawSetup() {

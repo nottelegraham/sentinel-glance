@@ -33,7 +33,7 @@ jobs:
           v=$(sed -n 's/.*FW_VERSION = "\(.*\)".*/\1/p' src/main.cpp)
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but FW_VERSION is $v"; exit 1; }
       - name: Build
-        run: pio run -e core2
+        run: pio run -e core2 -e aitrip
       - name: Layout tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_test test/layout_test.cpp && ./layout_test
       - name: Layout display-logic tests
@@ -55,6 +55,16 @@ jobs:
             0x8000 .pio/build/core2/partitions.bin \
             0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
             0x10000 .pio/build/core2/firmware.bin
+          # AITRIP ESP32-S3 touchscreen module: the update image, and a full image for a blank board
+          for e in aitrip; do
+            cp .pio/build/$e/firmware.bin out/firmware-$e.bin
+            python -m esptool --chip esp32s3 merge_bin -o out/sentinel-glance-$e-full.bin \
+              --flash_mode qio --flash_size 8MB \
+              0x0 .pio/build/$e/bootloader.bin \
+              0x8000 .pio/build/$e/partitions.bin \
+              0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+              0x10000 .pio/build/$e/firmware.bin
+          done
           (cd out && sha256sum *.bin > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

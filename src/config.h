@@ -282,4 +282,8 @@ inline void saveConfig(const Config& c) {
   p.end();
 }
 
+#ifdef BOARD_AITRIP
+inline int glowGpio(uint8_t) { return 21; }   // EXT IOs header pin IO21 (the module has no LED of its own)
+#else
 inline int glowGpio(uint8_t port) { return port == 1 ? 33 : port == 2 ? 25 : 32; }
+#endif
