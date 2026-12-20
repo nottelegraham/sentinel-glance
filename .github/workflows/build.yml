@@ -38,6 +38,8 @@ jobs:
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_test test/layout_test.cpp && ./layout_test
       - name: Layout display-logic tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_eval_test test/layout_eval_test.cpp && ./layout_eval_test
+      - name: Apex and Aquarino lookup tests
+        run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o point_lookup_test test/point_lookup_test.cpp && ./point_lookup_test
       - name: Collect binaries
         run: |
           mkdir out

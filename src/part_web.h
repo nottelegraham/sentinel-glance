@@ -177,6 +177,13 @@ static void setupWeb() {
   });
   // ---- screen layout (the web editor at /editor reads and writes these) ----
   server.on("/editor", HTTP_GET, [] { server.send_P(200, "text/html", EDITOR_PAGE); });
+  server.on("/api/apex/points", HTTP_GET, [] {   // ?d=1..6: the Apex's pickable points, for the editor's browse list
+    int d = server.hasArg("d") ? server.arg("d").toInt() - 1 : -1;
+    if (d < 0 || d >= MAX_DEVICES) { server.send(400, "application/json", "{\"error\":\"bad controller\"}"); return; }
+    String pts; char why[32] = "";
+    if (!apexBrowse(d, pts, why, sizeof why)) { String e = String("{\"error\":\"") + why + "\"}"; server.send(502, "application/json", e); return; }
+    server.send(200, "application/json", pts);
+  });
   server.on("/api/layout", HTTP_GET, [] {
     layout::Layout* n = new layout::Layout();
     bool active = layoutActive;

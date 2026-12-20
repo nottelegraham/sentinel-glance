@@ -169,8 +169,8 @@ static void pumpDevice(int i) {
   char host[40]; bool enabled;
   { Lock l; strlcpy(host, cfg.dev[i].host, 40); enabled = cfg.dev[i].enabled && host[0]; }
   if (!enabled) { if (d.haveToken) resetDevice(i); strlcpy(d.status, "disabled", 40); return; }
-  bool isDoser, isApi; { Lock l; isDoser = cfg.dev[i].type == DEV_DOSER; isApi = cfg.dev[i].type == DEV_GHLAPI; }
-  if (isDoser || isApi) { if (d.haveToken) resetDevice(i); return; }   // doser: see readDoser(); GHL API: see apiDevice()
+  bool notGhl; { Lock l; notGhl = cfg.dev[i].type != DEV_PROFILUX; }
+  if (notGhl) { if (d.haveToken) resetDevice(i); return; }   // doser: readDoser(); GHL API: apiDevice(); Apex and Aquarino: part_poll.h
   uint32_t now = millis();
 
   if (!d.haveToken) {
@@ -373,7 +373,7 @@ static void netTask(void*) {
     if (up && otaInstallReq) { otaInstallReq = false; otaInstallGithub(); }
 
     if (up) {
-      for (int i = 0; i < MAX_DEVICES; i++) { pumpDevice(i); apiDevice(i); }
+      for (int i = 0; i < MAX_DEVICES; i++) { pumpDevice(i); apiDevice(i); apexDevice(i); aquarinoDevice(i); }
 
       // Slot scheduler: every 30 s hand the turn to the next enabled controller.
       now = millis();
@@ -381,7 +381,7 @@ static void netTask(void*) {
         int pick = -1;
         for (int k = 1; k <= MAX_DEVICES; k++) {
           int c = (slotDev + k + MAX_DEVICES) % MAX_DEVICES;
-          bool en; { Lock l; en = devUsed(cfg.dev[c]) && cfg.dev[c].type != DEV_GHLAPI; }
+          bool en; { Lock l; en = devUsed(cfg.dev[c]) && cfg.dev[c].type <= DEV_DOSER; }
           if (en) { pick = c; break; }
         }
         slotDev = pick; slotStart = now; slotSent = pick < 0; nextSlot = now + SLOT_MS;

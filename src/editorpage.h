@@ -72,10 +72,10 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-top:1px s
 <div class="g3">
 <div><label>Name on the tile</label><input id="sLabel" maxlength="15"></div>
 <div><label>Controller</label><select id="sDev"></select></div>
-<div><label>Kind</label><select id="sKind"><option value="reg">Controller register</option><option value="pump">Doser pump</option><option value="api">GHL API value (ProfiLux 4, Mitras)</option><option value="apex" disabled>Apex (coming)</option><option value="aquarino" disabled>Aquarino KH (coming)</option></select></div>
+<div><label>Kind</label><select id="sKind"><option value="reg">Controller register</option><option value="pump">Doser pump</option><option value="api">GHL API value (ProfiLux 4, Mitras)</option><option value="apex">Neptune Apex</option><option value="aquarino">Aquarino KH</option></select></div>
 </div>
 <div class="g3">
-<div id="sPathBox"><label>GHL API value</label><input id="sPath" list="apiPaths" maxlength="40"><datalist id="apiPaths"><option value="SENSOR[0] ACTVALUE"><option value="SENSOR[1] ACTVALUE"><option value="SENSOR[2] ACTVALUE"><option value="SWITCHCHANNEL[0] ACTCURRENT"><option value="DOSER[0] FILLLEVEL"><option value="FLOWSENSOR[0] ACTFLOW"><option value="KHDIRECTOR ACTVALUE"><option value="IONDIRECTOR[0] ACTVALUE"></datalist></div>
+<div id="sPathBox"><label id="sPathLbl">GHL API value</label><input id="sPath" list="apiPaths" maxlength="40"><datalist id="apexPaths"></datalist><datalist id="aqPaths"><option value="home:VAL.Alkalinity.VL"><option value="ph:VL"><option value="target:VL"><option value="auto:PRG.pct"></datalist><button type="button" id="sBrowse" class="ghost small hide">Browse this Apex</button><datalist id="apiPaths"><option value="SENSOR[0] ACTVALUE"><option value="SENSOR[1] ACTVALUE"><option value="SENSOR[2] ACTVALUE"><option value="SWITCHCHANNEL[0] ACTCURRENT"><option value="DOSER[0] FILLLEVEL"><option value="FLOWSENSOR[0] ACTFLOW"><option value="KHDIRECTOR ACTVALUE"><option value="IONDIRECTOR[0] ACTVALUE"></datalist></div>
 <div id="sRegBox"><label>Register</label><input id="sReg" type="number" min="0" max="65535"></div>
 <div id="sPumpBox"><label>Pump 1 to 6</label><input id="sPump" type="number" min="1" max="6"></div>
 <div id="sCapBox"><label>Container size (mL)</label><input id="sCap" type="number" min="0"></div>
@@ -122,6 +122,10 @@ const QUICK=[
  {t:"Temperature C",label:"Temp",kind:"reg",reg:10008,scale:10,decimals:1,unit:"C"},
  {t:"Wi-Fi signal",label:"Signal",kind:"reg",reg:10628,scale:1,decimals:0,unit:"dBm"},
  {t:"GHL API sensor 1 (ProfiLux 4)",label:"Sensor 1",kind:"api",path:"SENSOR[0] ACTVALUE",scale:1,decimals:1,unit:""},
+ {t:"Apex temperature",label:"Temp",kind:"apex",path:"input:Temp",scale:1,decimals:1,unit:"F"},
+ {t:"Apex outlet on/off",label:"Outlet",kind:"apex",path:"output:1_1",scale:1,decimals:0,unit:""},
+ {t:"Aquarino KH",label:"KH",kind:"aquarino",path:"home:VAL.Alkalinity.VL",scale:1,decimals:2,unit:"dKH"},
+ {t:"Aquarino pH",label:"KH pH",kind:"aquarino",path:"ph:VL",scale:1,decimals:2,unit:""},
  {t:"Doser pump",label:"Pump 1",kind:"pump",pump:1,capacityML:5000,scale:50,decimals:0,unit:"%"}];
 let L=null,devs=[],live={},tab="screens",si=0,pi=0,sel=-1,sSel=-1,addType="number",dirty=false;
 function msg(t,e){const m=$("msg");m.textContent=t||"";m.className=e?"err":""}
@@ -207,7 +211,7 @@ function firstDev(){const i=devs.findIndex(d=>d.enabled&&d.host);return "d"+(i<0
 function addSource(q){
  if(L.sources.length>=16){msg("Up to 16 values",1);return}
  const s={id:newId(),device:firstDev(),kind:q.kind,label:q.label,unit:q.unit,decimals:q.decimals,scale:q.scale};
- if(q.kind==="reg")s.reg=q.reg;else if(q.kind==="api")s.path=q.path;else{s.pump=q.pump;s.capacityML=q.capacityML}
+ if(q.kind==="reg")s.reg=q.reg;else if(q.kind==="api"||q.kind==="apex"||q.kind==="aquarino")s.path=q.path;else{s.pump=q.pump;s.capacityML=q.capacityML}
  L.sources.push(s);sSel=L.sources.length-1;mark();draw();
 }
 function drawSources(){
@@ -223,15 +227,15 @@ function drawSources(){
  $("sScale").value=s.scale;$("sDec").value=s.decimals;$("sUnit").value=s.unit||"";
  const t=thr(s.id);$("sLow").value=t.low==null?"":t.low;$("sHigh").value=t.high==null?"":t.high;
  let m=0;if(s.alarmMask){for(let b=0;b<32;b++)if(s.alarmMask&(1<<b)){m=b+1;break}}$("sMask").value=m;
- $("sPath").value=s.path||"";$("sPathBox").classList.toggle("hide",s.kind!=="api");$("sRegBox").classList.toggle("hide",s.kind!=="reg");$("sMaskBox").classList.toggle("hide",s.kind!=="reg");
+ $("sPath").value=s.path||"";const pk=s.kind==="api"||s.kind==="apex"||s.kind==="aquarino";$("sPathBox").classList.toggle("hide",!pk);$("sPathLbl").textContent=s.kind==="apex"?"Apex point":s.kind==="aquarino"?"Aquarino value (object:key)":"GHL API value";$("sPath").setAttribute("list",s.kind==="apex"?"apexPaths":s.kind==="aquarino"?"aqPaths":"apiPaths");$("sBrowse").classList.toggle("hide",s.kind!=="apex");$("sRegBox").classList.toggle("hide",s.kind!=="reg");$("sMaskBox").classList.toggle("hide",s.kind!=="reg");
  $("sPumpBox").classList.toggle("hide",s.kind!=="pump");$("sCapBox").classList.toggle("hide",s.kind!=="pump");
- $("sNote").textContent=s.kind==="pump"?"Percent full = mL left divided by container size. Set Divide by to container size / 100 and Unit to %.":(s.kind==="reg"?"Common registers: pH 10000 (divide by 100), temperature 10008 C or 10013 F (divide by 10).":(s.kind==="api"?"For a ProfiLux 4 or Mitras with the GHL API switched on (set the controller type to ProfiLux 4 / Mitras on the setup page). Sensor numbers start at 0. Values arrive already scaled, so Divide by stays 1. Only read-only values are accepted.":"This kind of value is read by a later firmware version."));
+ $("sNote").textContent=s.kind==="pump"?"Percent full = mL left divided by container size. Set Divide by to container size / 100 and Unit to %.":(s.kind==="reg"?"Common registers: pH 10000 (divide by 100), temperature 10008 C or 10013 F (divide by 10).":(s.kind==="api"?"For a ProfiLux 4 or Mitras with the GHL API switched on (set the controller type to ProfiLux 4 / Mitras on the setup page). Sensor numbers start at 0. Values arrive already scaled, so Divide by stays 1. Only read-only values are accepted.":(s.kind==="apex"?"Neptune Apex. Set the controller type to Neptune Apex on the setup page and enter its local login there. Use Browse this Apex to list its probes and outlets (save the controller settings first). Outlet on/off reads 1 or 0.":(s.kind==="aquarino"?"Aquarino KH. Written as object:key, for example home:VAL.Alkalinity.VL or ph:VL. Read-only; Glance never sends commands to the Aquarino.":""))));
 }
 function editSrc(){
  const s=L.sources[sSel];if(!s)return;
  s.label=$("sLabel").value;s.device=$("sDev").value;s.unit=$("sUnit").value;s.decimals=parseInt($("sDec").value,10)||0;s.scale=parseFloat($("sScale").value)||1;
  if(s.kind==="reg"){s.reg=parseInt($("sReg").value,10)||0;const m=parseInt($("sMask").value,10)||0;if(m>0)s.alarmMask=Math.pow(2,m-1);else delete s.alarmMask}
- if(s.kind==="api")s.path=$("sPath").value;
+ if(s.kind==="api"||s.kind==="apex"||s.kind==="aquarino")s.path=$("sPath").value;
  if(s.kind==="pump"){s.pump=parseInt($("sPump").value,10)||1;s.capacityML=parseInt($("sCap").value,10)||0}
  L.thresholds=L.thresholds||{};const lo=$("sLow").value,hi=$("sHigh").value;
  if(lo===""&&hi==="")delete L.thresholds[s.id];else{const t={};if(lo!=="")t.low=parseFloat(lo);if(hi!=="")t.high=parseFloat(hi);L.thresholds[s.id]=t}
@@ -259,6 +263,10 @@ $("pType").onchange=e=>setProp("w",e.target.value);$("pSrc").onchange=e=>setProp
 $("pX").onchange=e=>setProp("x",e.target.value);$("pY").onchange=e=>setProp("y",e.target.value);$("pW").onchange=e=>setProp("cw",e.target.value);$("pH").onchange=e=>setProp("ch",e.target.value);
 $("pColor").oninput=e=>setProp("color",e.target.value);$("pNoColor").onclick=()=>setProp("nocolor");
 $("pDel").onclick=()=>{ws().splice(sel,1);sel=-1;mark();drawScreens()};
+$("sBrowse").onclick=async()=>{const s=L.sources[sSel];if(!s)return;const n=parseInt(String(s.device).slice(1),10);msg("Reading the Apex...");
+ try{const r=await fetch("/api/apex/points?d="+n);const j=await r.json();if(!r.ok){msg("Apex: "+(j.error||"no answer")+". Save the controller settings first.",1);return}
+ const dl=$("apexPaths");dl.innerHTML="";j.forEach(p=>{const o=document.createElement("option");o.value=p.id;o.label=p.name+" ("+p.type+(p.value==null?"":", "+p.value)+")";dl.appendChild(o)});
+ msg(j.length+" points found. Click the Apex point box and pick one.");$("sPath").focus()}catch(e){msg("Could not reach the Glance",1)}};
 ["sLabel","sDev","sReg","sPump","sCap","sScale","sDec","sUnit","sLow","sHigh","sMask","sPath"].forEach(id=>$(id).onchange=()=>{editSrc();draw()});
 $("sDone").onclick=()=>{sSel=-1;drawSources()};$("sDel").onclick=delSource;
 $("rot").onchange=e=>{L.rotateSec=Math.max(0,Math.min(120,parseInt(e.target.value,10)||0));mark()};

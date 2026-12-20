@@ -165,7 +165,7 @@ Live registers:
 
 Open `http://<glance-ip>/editor` (or `192.168.8.1/editor` on the setup hotspot) to choose what the Core2 shows. Until you save a layout the Glance keeps its original home screen. In the editor you add values (a controller register, a doser pump or a GHL API value), place them as tiles on a grid, add more screens, and save. "Go back to the original home screen" on the System tab removes the saved layout.
 
-A ProfiLux 4 or Mitras LX7/LX8 is added on the setup page with type "ProfiLux 4 / Mitras (GHL API)". Switch the GHL API on in the controller first (it is off by default and is switched off again by a firmware update). The Glance then opens `ws://<controller>/ghl-api/`, asks for each value in the layout one at a time every 15 seconds, and only ever sends allow-listed GET commands. Add the values as "GHL API value" in the editor, for example `SENSOR[0] ACTVALUE`.
+A ProfiLux 4 or Mitras LX7/LX8 is added on the setup page with type "ProfiLux 4 / Mitras (GHL API)". Switch the GHL API on in the controller first (it is off by default and is switched off again by a firmware update; a Sentinel Flash update from 0.13.18 on puts it back). The Glance then opens `ws://<controller>/ghl-api/`, asks for each value in the layout one at a time every 15 seconds, and only ever sends allow-listed GET commands. Add the values as "GHL API value" in the editor, for example `SENSOR[0] ACTVALUE`.
 
 ## Night mode
 Night mode saves the backlight, the one part that wears from running 24/7. The IPS screen itself doesn't burn in.
@@ -195,3 +195,10 @@ Free for personal, hobby and other noncommercial use under the [PolyForm Noncomm
 
 ---
 By TelegrahamTested. Not affiliated with GHL. GHL, ProfiLux and Master Doser are GHL Advanced Technology trademarks.
+
+## Neptune Apex and Aquarino KH (v0.7.0)
+
+Add a controller on the setup page with type "Neptune Apex" or "Aquarino KH", then add values for it in the editor.
+
+- **Apex:** the Glance reads the Apex's local status every 30 seconds. Older firmware answers `/cgi-bin/status.json` (open or HTTP Basic); newer firmware needs a local sign-in, which the Glance does with the username and password you enter on the setup page. They are stored only on the Glance, sent only to that Apex, and never shown again. Points are written `input:<did>` (probes), `output:<did>` (outlet on = 1, off = 0, also `:watt` and `:amp`), `dose:<did>:remaining` or `:capacity` (DOS/DQD outputs) and `module:<abaddr>:waste|reagent_a|reagent_b|reagent_c` (Trident). In the editor, "Browse this Apex" lists the real ones. The Glance uses the Apex login only for reading; it never switches an outlet.
+- **Aquarino KH:** no login. Values are written `object:key`, for example `home:VAL.Alkalinity.VL` or `ph:VL`, read once a minute from `/data.json?obj=<object>`, one request at a time because the Aquarino answers 503 when busy. Only the read objects header, home, auto, status, ph, reference, target and Out are used. Nothing is ever sent to its command endpoint.

@@ -11,7 +11,7 @@ constexpr int NUM_PUMPS = 6;
 // P_SENSOR: ProfiLux sensor N (reg = N) read from its live value at 10000 + 8 (N - 1).
 enum Preset : uint8_t { P_PH = 0, P_TEMP_F, P_TEMP_C, P_RSSI, P_CUSTOM, P_PUMP_ML, P_PUMP_L, P_PUMP_PCT, P_SENSOR };
 // DEV_PROFILUX covers the ProfiLux Mini, ProfiLux Light Wi-Fi and ProfiLux 4: same Wi-Fi WebSocket protocol.
-enum DevType : uint8_t { DEV_PROFILUX = 0, DEV_DOSER = 1, DEV_GHLAPI = 2 };   // GHLAPI: ProfiLux 4 / Mitras LX over the official GHL API
+enum DevType : uint8_t { DEV_PROFILUX = 0, DEV_DOSER = 1, DEV_GHLAPI = 2, DEV_APEX = 3, DEV_AQUARINO = 4 };   // GHLAPI: ProfiLux 4 / Mitras LX over the official GHL API
 
 inline bool isPumpPreset(uint8_t p) { return p == P_PUMP_ML || p == P_PUMP_L || p == P_PUMP_PCT; }
 
@@ -27,6 +27,8 @@ struct DeviceCfg {
   char host[40];       // empty = unused slot
   bool enabled;
   uint8_t type;        // DevType
+  char user[24];       // Apex local login (optional: old firmware answers without one). Never sent anywhere but that Apex.
+  char pass[32];
   PumpCfg pump[NUM_PUMPS];   // dosers only
 };
 
@@ -156,6 +158,8 @@ inline void configToJson(const Config& c, JsonDocument& d, bool includePass) {
   for (int i = 0; i < MAX_DEVICES; i++) {
     JsonObject o = devs.add<JsonObject>();
     o["name"] = c.dev[i].name; o["host"] = c.dev[i].host; o["enabled"] = c.dev[i].enabled; o["type"] = c.dev[i].type;
+    o["user"] = c.dev[i].user;
+    o["pass"] = includePass ? c.dev[i].pass : (c.dev[i].pass[0] ? "********" : "");   // the setup page never receives the password
     pumpsToJson(c.dev[i], o["pumps"].to<JsonArray>());
   }
   JsonArray tiles = d["tiles"].to<JsonArray>();
@@ -186,7 +190,9 @@ inline void configFromJson(Config& c, JsonDocument& d) {
     JsonObject o = devs[i];
     str(o["name"], c.dev[i].name, 16); str(o["host"], c.dev[i].host, 40);
     if (o["enabled"].is<bool>()) c.dev[i].enabled = o["enabled"];
-    if (!o["type"].isNull()) c.dev[i].type = constrain(o["type"].as<int>(), 0, 2);
+    if (!o["type"].isNull()) c.dev[i].type = constrain(o["type"].as<int>(), 0, 4);
+    str(o["user"], c.dev[i].user, sizeof c.dev[i].user);
+    if (o["pass"].is<const char*>() && strcmp(o["pass"].as<const char*>(), "********") != 0) str(o["pass"], c.dev[i].pass, sizeof c.dev[i].pass);
     if (o["pumps"].is<JsonArray>()) pumpsFromJson(c.dev[i], o["pumps"]);
   }
   if (d["pumps"].is<JsonArray>())   // settings from v0.4 kept one pump list at the top level: give it to the first doser
