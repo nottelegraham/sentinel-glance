@@ -25,8 +25,7 @@ inline const Pump& pump(int i) {
 }
 constexpr int PUMP_NAOH = 1;
 constexpr float NAOH_ML_PER_DAY = 48.0f;   // NaOH is dosed by hand-set schedule: use the known dose, not history
-constexpr float KALK_LOW_PCT = 20.0f;      // Kalk turns amber below this
-constexpr int PUMP_KALK = 2;
+constexpr float LOW_PCT = 20.0f;           // any container turns amber below this
 
 // ---- what to read ------------------------------------------------------------------------------------
 constexpr const char* E_TANK = "sensor.main_reef_ghl_im100_tank_temperature";
@@ -39,14 +38,16 @@ constexpr const char* E_ROOM_RH = "sensor.craft_room_whole_house_fan_rf_controll
 constexpr const char* E_CO2 = "sensor.craft_room_whole_house_fan_rf_controller_co2";
 constexpr const char* E_LOAD = "sensor.mpp_solar_pip_812lv_ms_ac_output_active_power";
 constexpr const char* E_BATTERY = "sensor.fd_26_cc_d5_2f_2f_battery";
+constexpr const char* E_FAN = "input_boolean.whole_house_fan_running";
 constexpr const char* E_WEATHER = "weather.forecast_home";
 
 struct Values {
   float tank, ph, alk, stripW, roomT, roomRh, co2, load, battery, wxTemp;
   float pct[PUMPS];
   int heater;          // 1 on, 0 off, -1 unknown
+  int fan;             // whole house fan running: 1 yes, 0 no, -1 unknown
   char wx[24];         // Home Assistant weather state, e.g. "partlycloudy"
-  Values() : tank(NAN), ph(NAN), alk(NAN), stripW(NAN), roomT(NAN), roomRh(NAN), co2(NAN), load(NAN), battery(NAN), wxTemp(NAN), heater(-1) {
+  Values() : tank(NAN), ph(NAN), alk(NAN), stripW(NAN), roomT(NAN), roomRh(NAN), co2(NAN), load(NAN), battery(NAN), wxTemp(NAN), heater(-1), fan(-1) {
     for (int i = 0; i < PUMPS; i++) pct[i] = NAN;
     wx[0] = 0;
   }
@@ -60,7 +61,7 @@ inline std::string templateText() {
   t += std::string("\"heat\": states('") + E_HEATER + "'),\n\"strip\": " + f(E_STRIP_W) + ",\n";
   t += "\"rt\": " + f(E_ROOM_T) + ",\n\"rh\": " + f(E_ROOM_RH) + ",\n\"co2\": " + f(E_CO2) + ",\n";
   t += "\"load\": " + f(E_LOAD) + ",\n\"bat\": " + f(E_BATTERY) + ",\n";
-  t += "\"wx\": states(w),\n\"wt\": state_attr(w, 'temperature') | float(none),\n\"d\": [";
+  t += std::string("\"fan\": states('") + E_FAN + "'),\n\"wx\": states(w),\n\"wt\": state_attr(w, 'temperature') | float(none),\n\"d\": [";
   for (int i = 0; i < PUMPS; i++) { t += f(pump(i).entity); if (i < PUMPS - 1) t += ", "; }
   t += "]\n} | tojson }}";
   return t;
@@ -87,6 +88,8 @@ inline bool parse(const char* json, Values& out) {
   v.load = num(d["load"]); v.battery = num(d["bat"]); v.wxTemp = num(d["wt"]);
   const char* h = d["heat"] | "";
   v.heater = !strcmp(h, "on") ? 1 : (!strcmp(h, "off") ? 0 : -1);
+  const char* fn = d["fan"] | "";
+  v.fan = !strcmp(fn, "on") ? 1 : (!strcmp(fn, "off") ? 0 : -1);
   snprintf(v.wx, sizeof v.wx, "%s", (const char*)(d["wx"] | ""));
   JsonArrayConst a = d["d"];
   for (int i = 0; i < PUMPS && i < (int)a.size(); i++) v.pct[i] = num(a[i]);

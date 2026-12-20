@@ -67,7 +67,7 @@ static void drawHaPage1(const hadash::Values& v, bool fresh) {
 
   char val[24], rng[24];
   snprintf(val, sizeof val, "%.1f", v.tank); haRing(7, 42, "Temp", v.tank, 74, 80, 77, true, 0x6DBE5A, COL_LINE, val, "74-80 F", fresh && !isnan(v.tank));
-  snprintf(val, sizeof val, "%.2f", v.ph); haRing(85, 42, "pH", v.ph, 7.8f, 8.6f, sc.haPhTarget, true, 0x9B7BD6, COL_LINE, val, "7.8-8.6", fresh && !isnan(v.ph));
+  snprintf(val, sizeof val, "%.2f", v.ph); haRing(85, 42, "pH", v.ph, 7.8f, 8.6f, 0, false, 0x9B7BD6, COL_LINE, val, "7.8-8.6", fresh && !isnan(v.ph));
   snprintf(val, sizeof val, "%.2f", v.alk); haRing(163, 42, "Alk", v.alk, 6, 9, 7.5f, true, HA_BLUE, COL_LINE, val, "6-9 dKH", fresh && !isnan(v.alk));
   snprintf(val, sizeof val, "%d", (int)lroundf(v.stripW));
   snprintf(rng, sizeof rng, v.heater == 1 ? "Plug on" : (v.heater == 0 ? "Plug off" : "Plug ?"));
@@ -78,7 +78,7 @@ static void drawHaPage1(const hadash::Values& v, bool fresh) {
   if (!isnan(v.roomRh)) snprintf(sub, sizeof sub, "%d%% humidity", (int)lroundf(v.roomRh)); else strlcpy(sub, "humidity --", sizeof sub);
   haTile(7, 144, "Reef room", big, "F", sub, fresh && !isnan(v.roomT));
   snprintf(big, sizeof big, "%d", (int)lroundf(v.co2));
-  haTile(111, 144, "CO2", big, "ppm", "Vent armed", fresh && !isnan(v.co2));
+  haTile(111, 144, "CO2", big, "ppm", v.fan == 1 ? "Fan running" : (v.fan == 0 ? "Vent armed" : "Fan ?"), fresh && !isnan(v.co2));
   snprintf(big, sizeof big, "%d", (int)lroundf(v.load));
   if (!isnan(v.battery)) snprintf(sub, sizeof sub, "Battery %d%%", (int)lroundf(v.battery)); else strlcpy(sub, "Battery --", sizeof sub);
   haTile(215, 144, "Power", big, "W", sub, fresh && !isnan(v.load));
@@ -106,7 +106,7 @@ static void drawHaPage2(const hadash::Values& v, const float* mlDay, bool fresh)
     cv.fillRoundRect(bx, by, 22, bh, 7, C(COL_LINE));
     if (!isnan(pct) && pct > 0) {
       int fh = (int)lroundf(bh * constrain(pct, 0.0f, 100.0f) / 100.0f); if (fh < 8) fh = 8;
-      uint32_t col = (i == hadash::PUMP_KALK && pct < hadash::KALK_LOW_PCT) ? COL_AMBER : HA_BLUE;
+      uint32_t col = (pct < hadash::LOW_PCT) ? COL_AMBER : HA_BLUE;
       cv.fillRoundRect(bx, by + bh - fh, 22, fh, 7, C(col));
     }
     float rate = (i == hadash::PUMP_NAOH) ? hadash::NAOH_ML_PER_DAY : mlDay[i];

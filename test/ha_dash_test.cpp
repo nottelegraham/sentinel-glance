@@ -11,6 +11,7 @@ int main() {
   {
     std::string t = templateText();
     for (int i = 0; i < PUMPS; i++) CHECK(t.find(pump(i).entity) != std::string::npos, "template asks for each pump");
+    CHECK(t.find(E_FAN) != std::string::npos, "template asks for the fan");
     CHECK(t.find(E_TANK) != std::string::npos && t.find(E_PH) != std::string::npos && t.find(E_ALK) != std::string::npos, "template asks for tank, pH, alk");
     CHECK(t.find("sensor.ghl_doser_") != std::string::npos, "doser entities present");
     CHECK(t.find("pump5") == std::string::npos && t.find("_5_") == std::string::npos, "no pump 5");
@@ -26,12 +27,13 @@ int main() {
 
   puts("answer");
   {
-    const char* a = "{\"tank\": 77.7, \"ph\": 8.22, \"alk\": 7.02, \"heat\": \"off\", \"strip\": 118.4, \"rt\": 72.1, \"rh\": 48, \"co2\": 438, "
+    const char* a = "{\"tank\": 77.7, \"ph\": 8.22, \"alk\": 7.02, \"heat\": \"off\", \"fan\": \"on\", \"strip\": 118.4, \"rt\": 72.1, \"rh\": 48, \"co2\": 438, "
                     "\"load\": 412, \"bat\": 96, \"wx\": \"partlycloudy\", \"wt\": 38.0, \"d\": [62.0, 48, 19.1, null, 74]}\n";
     Values v;
     CHECK(parse(a, v), "answer parses");
     auto near = [](float a, float b) { return fabsf(a - b) < 0.001f; };
     CHECK(near(v.tank, 77.7f) && near(v.ph, 8.22f) && near(v.alk, 7.02f) && near(v.co2, 438) && near(v.load, 412) && near(v.battery, 96), "numbers read");
+    CHECK(v.fan == 1, "fan running");
     CHECK(v.heater == 0 && fabsf(v.stripW - 118.4f) < 0.001f, "heater off, strip watts");
     CHECK(v.pct[0] == 62 && v.pct[1] == 48 && std::isnan(v.pct[3]) && v.pct[4] == 74, "doser percents, null stays NaN");
     char w[16]; weatherLabel(v.wx, w, sizeof w);
@@ -40,7 +42,7 @@ int main() {
     CHECK(!strcmp(w, "mystery-w"), "unknown weather is cut short");
     CHECK(!parse("not json", v), "garbage is refused");
     CHECK(!parse("[1,2]", v), "a list is refused");
-    CHECK(parse("{\"tank\": null, \"heat\": \"unavailable\"}", v) && std::isnan(v.tank) && v.heater == -1, "unavailable values");
+    CHECK(parse("{\"tank\": null, \"heat\": \"unavailable\"}", v) && std::isnan(v.tank) && v.heater == -1 && v.fan == -1, "unavailable values");
   }
 
   puts("days left");
