@@ -28,10 +28,12 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.11.4";
+static const char* FW_VERSION = "0.12.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 #ifdef BOARD_AITRIP
 static const char* FW_ASSET = "firmware-aitrip.bin";
+#elif defined(BOARD_EINK)
+static const char* FW_ASSET = "firmware-eink.bin";
 #else
 static const char* FW_ASSET = "firmware.bin";
 #endif
@@ -150,6 +152,9 @@ static void systemToRtc() {
 #include "part_net.h"   // controller identity, polling, doser reads, network task
 #include "part_ui_core2.h"   // Core2 display: drawing, screens, touch input, alarm glow
 #include "part_ha_ui.h"   // two-page Home Assistant dashboard
+#ifdef BOARD_EINK
+#include "part_eink_ui.h"   // E-Ink version of the dashboard, roller input and refresh plan
+#endif
 // ==========================================================================================
 
 void setup() {
@@ -180,9 +185,18 @@ void setup() {
   rtcToSystem();
 
 
+#ifdef BOARD_EINK
+  Serial.begin(115200);
+  cv.setColorDepth(8);
+  cv.setPsram(false);
+  cv.createSprite(EK_W, EK_H);
+  einkInit();
+  einkUiInit();
+#else
   cv.setColorDepth(16);
   cv.setPsram(true);
   cv.createSprite(320, 240);
+#endif
 
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(haTask, "ha", 10240, nullptr, 1, nullptr, 1);
@@ -190,6 +204,13 @@ void setup() {
 
 static uint32_t swallowUntil = 0;   // the touch that wakes the screen at night does nothing else
 
+#ifdef BOARD_EINK
+void loop() {
+  { static uint32_t lastAt = 0; uint32_t at = netWhereAt;
+    if (at && (uint32_t)(millis() - at) > 4000 && at != lastAt) { lastAt = at; Serial.printf("[net stuck 4 s in: %s]\n", (const char*)netWhere); } }
+  einkLoop();
+}
+#else
 void loop() {
   {   // a stuck network task: say where, once per stall
     static uint32_t lastAt = 0;
@@ -277,3 +298,4 @@ void loop() {
   updateGlow();
   delay(30);
 }
+#endif

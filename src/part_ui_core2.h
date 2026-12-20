@@ -6,7 +6,11 @@
 // UI
 // ==========================================================================================
 
+#ifdef BOARD_EINK
+M5Canvas cv;
+#else
 M5Canvas cv(&M5.Display);
+#endif
 
 constexpr uint32_t COL_BG = 0xEEF1F5, COL_CARD = 0xFFFFFF, COL_INK = 0x1D2433, COL_MUTE = 0x6B7385,
                    COL_LINE = 0xD5DAE2, COL_RED = 0xD93025, COL_AMBER = 0xE8A317, COL_ACC = 0x2F6FED;
@@ -791,7 +795,7 @@ static void drawAbout() {
     else strlcpy(b, otaStatus, sizeof b); }
   if (b[0]) text(b, 20, 160, &fonts::Font2, COL_ACC, top_left);
   text("TelegrahamTested", 20, 180, &fonts::FreeSansBold9pt7b, COL_ACC, top_left);
-#ifndef BOARD_AITRIP   // the AITRIP module has no battery gauge
+#if !defined(BOARD_AITRIP) && !defined(BOARD_EINK)   // these modules have no battery gauge
   snprintf(b, sizeof b, "Battery %d%%  %s", M5.Power.getBatteryLevel(), M5.Power.isCharging() ? "charging" : "");
   text(b, 20, 204, &fonts::Font2, COL_MUTE, top_left);
 #endif

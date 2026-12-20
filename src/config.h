@@ -115,6 +115,9 @@ inline void setDefaults(Config& c) {
   memset(&c, 0, sizeof c);
   strlcpy(c.tz, "EST5EDT,M3.2.0,M11.1.0", sizeof c.tz);
   strlcpy(c.haHost, "homeassistant.local", sizeof c.haHost); c.haPhTarget = 8.2f;
+#ifdef BOARD_EINK
+  c.haOn = true;   // this board only shows the Home Assistant dashboard
+#endif
   for (int i = 0; i < MAX_DEVICES; i++) pumpDefaults(c.dev[i]);
   strlcpy(c.dev[0].name, "ProfiLux", 16); c.dev[0].enabled = true; c.dev[0].type = DEV_PROFILUX;
   strlcpy(c.dev[1].name, "Doser", 16);    c.dev[1].enabled = true; c.dev[1].type = DEV_DOSER;
@@ -282,7 +285,7 @@ inline void saveConfig(const Config& c) {
   p.end();
 }
 
-#ifdef BOARD_AITRIP
+#if defined(BOARD_AITRIP) || defined(BOARD_EINK)
 inline int glowGpio(uint8_t) { return 21; }   // EXT IOs header pin IO21 (the module has no LED of its own)
 #else
 inline int glowGpio(uint8_t port) { return port == 1 ? 33 : port == 2 ? 25 : 32; }

@@ -13,8 +13,13 @@
 // 10 minutes for the minute data, one per quarter hour for the averages) and replayed at boot.
 // Nothing is recorded until the clock is set from the network.
 // ==========================================================================================
+#ifdef BOARD_EINK   // no PSRAM and no graphs on this board: keep the rings tiny
+constexpr int FINE_LEN = 60;
+constexpr int COARSE_LEN = 8;
+#else
 constexpr int FINE_LEN = 7 * 1440;      // minutes
 constexpr int COARSE_LEN = 90 * 96;     // quarter hours
+#endif
 constexpr int NRANGE = 5;
 extern const int RANGE_MIN[NRANGE] = {60, 360, 1440, 10080, 129600};   // 1 h, 6 h, 24 h, 7 d, 90 d
 const char* RANGE_TXT[NRANGE] = {"1h", "6h", "24h", "7d", "90d"};

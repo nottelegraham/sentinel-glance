@@ -33,7 +33,7 @@ jobs:
           v=$(sed -n 's/.*FW_VERSION = "\(.*\)".*/\1/p' src/main.cpp)
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but FW_VERSION is $v"; exit 1; }
       - name: Build
-        run: pio run -e core2 -e aitrip -e eink_test
+        run: pio run -e core2 -e aitrip -e eink -e eink_test
       - name: Layout tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_test test/layout_test.cpp && ./layout_test
       - name: Layout display-logic tests
@@ -65,6 +65,14 @@ jobs:
               0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
               0x10000 .pio/build/$e/firmware.bin
           done
+          # E-Ink dashboard (CrowPanel 4.2"): the update image, and a full image for a blank or running board
+          cp .pio/build/eink/firmware.bin out/firmware-eink.bin
+          python -m esptool --chip esp32s3 merge_bin -o out/sentinel-glance-eink-full.bin \
+            --flash_mode dio --flash_freq 80m --flash_size 8MB \
+            0x0 .pio/build/eink/bootloader.bin \
+            0x8000 .pio/build/eink/partitions.bin \
+            0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+            0x10000 .pio/build/eink/firmware.bin
           # E-Ink bring-up test (CrowPanel 4.2"): full image for a blank or running board
           python -m esptool --chip esp32s3 merge_bin -o out/eink-test-full.bin \
             --flash_mode dio --flash_freq 80m --flash_size 8MB \
