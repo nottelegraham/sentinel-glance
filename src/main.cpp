@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.9.0";
+static const char* FW_VERSION = "0.10.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 static const char* FW_ASSET = "firmware.bin";
 
@@ -141,9 +141,11 @@ static void systemToRtc() {
 #include "part_history.h"   // 7-day and 90-day history (ring buffers, flash logs)
 #include "part_layout.h"   // saved screen layout (sources and screens) in LittleFS
 #include "part_poll.h"   // Neptune Apex and Aquarino KH readers
+#include "part_ha.h"   // Home Assistant reader for the two-page dashboard
 #include "part_web.h"   // Wi-Fi access point, GitHub update, setup web server
 #include "part_net.h"   // controller identity, polling, doser reads, network task
 #include "part_ui_core2.h"   // Core2 display: drawing, screens, touch input, alarm glow
+#include "part_ha_ui.h"   // two-page Home Assistant dashboard
 // ==========================================================================================
 
 void setup() {
@@ -179,6 +181,7 @@ void setup() {
   cv.createSprite(320, 240);
 
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(haTask, "ha", 10240, nullptr, 1, nullptr, 1);
 }
 
 static uint32_t swallowUntil = 0;   // the touch that wakes the screen at night does nothing else
@@ -226,6 +229,12 @@ void loop() {
   if (night && awake && anyPress) wakeUntil = millis() + 60000;
   if (td.wasClicked() && (int32_t)(swallowUntil - millis()) <= 0) { touchAt = millis(); tap(td.x, td.y); }
 
+  if (screen == HOME && haDashActive() && (int32_t)(swallowUntil - millis()) <= 0) {   // dashboard: A = other page, B = page 1, C = menu, swipe = other page
+    if (M5.BtnA.wasClicked()) { haPage ^= 1; touchAt = millis(); }
+    if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
+    if (M5.BtnC.wasClicked()) { screen = MENU; touchAt = millis(); }
+    if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) { haPage ^= 1; touchAt = millis(); }
+  }
   // Home alternates tiles / doser page every rotateSec; a touch pauses it for a minute
   uint32_t nowMs = millis();
   if (!doserCount) homePage = 0;

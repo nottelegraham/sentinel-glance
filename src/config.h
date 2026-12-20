@@ -66,6 +66,11 @@ struct Config {
   uint8_t nightMode;    // 0 off, 1 dim, 2 screen off
   uint8_t nightStart, nightEnd;   // local hours, e.g. 22 → 7
   bool otaCheck;        // check GitHub for a newer release once a day and show it in About
+  bool haOn;            // Home Assistant dashboard replaces the home screen
+  char haHost[40];      // e.g. homeassistant.local (no http://)
+  char haIp[16];        // fallback when the .local name does not resolve
+  char haToken[256];    // long-lived access token, typed on the setup page only
+  float haPhTarget;     // pH target tick on the dashboard ring
 };
 
 inline bool devUsed(const DeviceCfg& d) { return d.enabled && d.host[0]; }
@@ -109,6 +114,7 @@ inline void pumpDefaults(DeviceCfg& d) {
 inline void setDefaults(Config& c) {
   memset(&c, 0, sizeof c);
   strlcpy(c.tz, "EST5EDT,M3.2.0,M11.1.0", sizeof c.tz);
+  strlcpy(c.haHost, "homeassistant.local", sizeof c.haHost); c.haPhTarget = 8.2f;
   for (int i = 0; i < MAX_DEVICES; i++) pumpDefaults(c.dev[i]);
   strlcpy(c.dev[0].name, "ProfiLux", 16); c.dev[0].enabled = true; c.dev[0].type = DEV_PROFILUX;
   strlcpy(c.dev[1].name, "Doser", 16);    c.dev[1].enabled = true; c.dev[1].type = DEV_DOSER;
@@ -177,6 +183,8 @@ inline void configToJson(const Config& c, JsonDocument& d, bool includePass) {
   d["beep"] = c.beep; d["clock24"] = c.clock24; d["rotateSec"] = c.rotateSec;
   d["nightMode"] = c.nightMode; d["nightStart"] = c.nightStart; d["nightEnd"] = c.nightEnd;
   d["otaCheck"] = c.otaCheck;
+  d["haOn"] = c.haOn; d["haHost"] = c.haHost; d["haIp"] = c.haIp; d["haPhTarget"] = c.haPhTarget;
+  d["haToken"] = includePass ? c.haToken : (c.haToken[0] ? "********" : "");   // the token never leaves the device
 }
 
 // Applies whatever keys are present; missing keys keep their current value.
@@ -232,6 +240,15 @@ inline void configFromJson(Config& c, JsonDocument& d) {
   if (!d["nightStart"].isNull()) c.nightStart = constrain(d["nightStart"].as<int>(), 0, 23);
   if (!d["nightEnd"].isNull()) c.nightEnd = constrain(d["nightEnd"].as<int>(), 0, 23);
   if (d["otaCheck"].is<bool>()) c.otaCheck = d["otaCheck"];
+  if (d["haOn"].is<bool>()) c.haOn = d["haOn"];
+  str(d["haHost"], c.haHost, sizeof c.haHost); str(d["haIp"], c.haIp, sizeof c.haIp);
+  if (d["haToken"].is<const char*>() && strcmp(d["haToken"].as<const char*>(), "********") != 0) {
+    str(d["haToken"], c.haToken, sizeof c.haToken);
+    size_t n = strlen(c.haToken); while (n && (uint8_t)c.haToken[n - 1] <= ' ') c.haToken[--n] = 0;   // stray newline from a paste
+    char* p0 = c.haToken; while (*p0 && (uint8_t)*p0 <= ' ') p0++;
+    if (p0 != c.haToken) memmove(c.haToken, p0, strlen(p0) + 1);
+  }
+  if (d["haPhTarget"].is<float>()) c.haPhTarget = constrain(d["haPhTarget"].as<float>(), 6.0f, 9.5f);
   for (int i = 0; i < NUM_TILES; i++) {   // doser tiles are percent only, and must point at a doser
     TileCfg& t = c.tile[i];
     if (t.preset == P_PUMP_ML || t.preset == P_PUMP_L) t.preset = P_PUMP_PCT;

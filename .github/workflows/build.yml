@@ -42,6 +42,8 @@ jobs:
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o point_lookup_test test/point_lookup_test.cpp && ./point_lookup_test
       - name: Read-limit tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o bounded_test test/bounded_test.cpp && ./bounded_test
+      - name: Home Assistant dashboard tests
+        run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o ha_dash_test test/ha_dash_test.cpp && ./ha_dash_test
       - name: Collect binaries
         run: |
           mkdir out

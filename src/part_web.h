@@ -122,7 +122,7 @@ static void setupWeb() {
           if (!layoutActive) clearTileHistory(t);
       saveConfig(cfg);
     }
-    reconfigure = true;
+    reconfigure = true; haPollNow = true; haResolved[0] = 0;
     JsonDocument out; out["ok"] = true; out["reboot"] = wifiChanged;
     sendJson(out);
     if (wifiChanged) rebootPending = true;
@@ -134,6 +134,15 @@ static void setupWeb() {
       d["available"] = otaLatest[0] && otaUrl[0] && versionNewer(otaLatest, FW_VERSION); d["repo"] = GITHUB_REPO; }
     sendJson(d);
   });
+  server.on("/api/ha", HTTP_GET, [] {
+    JsonDocument d;
+    { Lock l;
+      d["status"] = haStatus; d["on"] = cfg.haOn; d["tokenSet"] = cfg.haToken[0] != 0;
+      d["ageSec"] = haValsAt ? (int)((millis() - haValsAt) / 1000) : -1; d["history"] = haHaveHist;
+      d["via"] = haUseIp ? "ip" : "name"; }
+    sendJson(d);
+  });
+  server.on("/api/ha/now", HTTP_POST, [] { haPollNow = true; server.send(202, "application/json", "{\"ok\":true}"); });
   server.on("/api/ota/check", HTTP_POST, [] { otaCheckReq = true; server.send(202, "application/json", "{\"ok\":true}"); });
   server.on("/api/ota/install", HTTP_POST, [] { otaInstallReq = true; server.send(202, "application/json", "{\"ok\":true}"); });
   // Firmware upload from the setup page: multipart POST of a .bin built for this board.

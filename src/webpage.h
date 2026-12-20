@@ -49,6 +49,14 @@ button.danger{background:#fff;color:var(--red);border:1px solid var(--red)}butto
 
 <section><h2>Night</h2><div class="row3"><div><label>Night mode</label><select id="nightMode"><option value="0">Off</option><option value="1">Dim the screen</option><option value="2">Screen off</option></select></div><div><label>From (hour, 0–23)</label><input id="nightStart" type="number" min="0" max="23"></div><div><label>Until (hour, 0–23)</label><input id="nightEnd" type="number" min="0" max="23"></div></div><small>A touch wakes the screen for a minute. Any alarm brings it to full brightness. The glow is not affected.</small></section>
 
+<section><h2>Home Assistant dashboard</h2>
+<span class="chk"><input type="checkbox" id="haOn">Show the two-page Home Assistant dashboard on the Core2</span>
+<div class="row"><div><label>Home Assistant address</label><input id="haHost" placeholder="homeassistant.local" autocomplete="off"></div>
+<div><label>IP address (if the name does not work)</label><input id="haIp" placeholder="192.168.4.x" autocomplete="off"></div></div>
+<label>Long-lived access token</label><input id="haToken" type="password" placeholder="Create it on your Home Assistant profile page and type it here" autocomplete="off">
+<small>The token stays on the Glance. It is never shown here again, only a row of dots.</small>
+<div class="row"><div><label>pH target (tick on the ring)</label><input id="haPh" type="number" step="0.05" min="6" max="9.5"></div><div><label>Status</label><p id="haInfo" style="margin:.4em 0">...</p></div></div></section>
+
 <section><h2>Firmware updates</h2>
 <p id="otaInfo">Version …</p>
 <div class="row"><button class="ghost" id="otaCheck" type="button">Check GitHub</button><button id="otaInstall" type="button" disabled>Install update</button></div>
@@ -98,10 +106,10 @@ $("#devs").innerHTML=cfg.devices.map((d,i)=>d._shown?devHtml(d,i):"").join("");
 $("#addDev").disabled=cfg.devices.every(d=>d._shown);
 $("#pumps").innerHTML=cfg.devices.map((d,i)=>d._shown&&d.type==1?`<h3>${esc(d.name||("Controller "+(i+1)))}</h3>`+d.pumps.map((p,j)=>pumpHtml(p,i,j)).join(""):"").join("")||"<p><small>No doser added.</small></p>";
 $("#tiles").innerHTML=cfg.tiles.map(tileHtml).join("");
-$("#rotateSec").value=cfg.rotateSec;$("#nightMode").value=cfg.nightMode;$("#nightStart").value=cfg.nightStart;$("#nightEnd").value=cfg.nightEnd;$("#glowPort").value=cfg.glowPort;$("#glowCount").value=cfg.glowCount;$("#powerFromBack").value=cfg.powerFromBack?"1":"0";$("#ssid").value=cfg.ssid;$("#pass").value=cfg.pass;$("#tz").value=cfg.tz;$("#otaDaily").checked=cfg.otaCheck;
+$("#rotateSec").value=cfg.rotateSec;$("#nightMode").value=cfg.nightMode;$("#nightStart").value=cfg.nightStart;$("#nightEnd").value=cfg.nightEnd;$("#glowPort").value=cfg.glowPort;$("#glowCount").value=cfg.glowCount;$("#powerFromBack").value=cfg.powerFromBack?"1":"0";$("#ssid").value=cfg.ssid;$("#pass").value=cfg.pass;$("#tz").value=cfg.tz;$("#otaDaily").checked=cfg.otaCheck;$("#haOn").checked=!!cfg.haOn;$("#haHost").value=cfg.haHost||"";$("#haIp").value=cfg.haIp||"";$("#haToken").value=cfg.haToken||"";$("#haPh").value=cfg.haPhTarget||8.2;
 document.querySelectorAll("[data-t][data-k=preset],[data-t][data-k=device],[data-d][data-k=type],[data-d][data-k=name]").forEach(s=>s.onchange=()=>{collect();render()});
 document.querySelectorAll("[data-rm]").forEach(b=>b.onclick=()=>{collect();const d=cfg.devices[b.dataset.rm];d.host="";d.name="";d.enabled=false;d._shown=false;render()})}
-function collect(){cfg.rotateSec=Number($("#rotateSec").value)||0;cfg.nightMode=Number($("#nightMode").value);cfg.nightStart=Number($("#nightStart").value)||0;cfg.nightEnd=Number($("#nightEnd").value)||0;cfg.glowPort=Number($("#glowPort").value);cfg.glowCount=Number($("#glowCount").value)||1;cfg.powerFromBack=$("#powerFromBack").value=="1";cfg.ssid=$("#ssid").value;cfg.pass=$("#pass").value;cfg.tz=$("#tz").value;cfg.otaCheck=$("#otaDaily").checked;
+function collect(){cfg.rotateSec=Number($("#rotateSec").value)||0;cfg.nightMode=Number($("#nightMode").value);cfg.nightStart=Number($("#nightStart").value)||0;cfg.nightEnd=Number($("#nightEnd").value)||0;cfg.glowPort=Number($("#glowPort").value);cfg.glowCount=Number($("#glowCount").value)||1;cfg.powerFromBack=$("#powerFromBack").value=="1";cfg.ssid=$("#ssid").value;cfg.pass=$("#pass").value;cfg.tz=$("#tz").value;cfg.otaCheck=$("#otaDaily").checked;cfg.haOn=$("#haOn").checked;cfg.haHost=$("#haHost").value.trim();cfg.haIp=$("#haIp").value.trim();cfg.haToken=$("#haToken").value;cfg.haPhTarget=Number($("#haPh").value)||8.2;
 document.querySelectorAll("[data-k]").forEach(e=>{const o=e.dataset.dp!==undefined?cfg.devices[e.dataset.dp].pumps[e.dataset.p]:e.dataset.d!==undefined?cfg.devices[e.dataset.d]:e.dataset.t!==undefined?cfg.tiles[e.dataset.t]:null;if(!o)return;
 o[e.dataset.k]=e.type=="checkbox"?e.checked:e.dataset.n!==undefined?Number(e.value):e.value});
 cfg.tiles.forEach(t=>{if(t.preset==7&&t.pump)t.reg=t.pump;delete t.pump;if(t.alarmBits!==undefined){t.alarmMask=mask(t.alarmBits);delete t.alarmBits}})}
@@ -117,6 +125,8 @@ async function ota(){const j=await (await fetch("/api/ota")).json();
 $("#otaInfo").textContent="Installed: v"+j.version+(j.latest?"  ·  Latest on GitHub: "+j.latest:"");
 $("#otaInstall").disabled=!j.available;$("#otaMsg").textContent=j.progress>=0?"Installing: "+j.progress+"%":j.status;return j}
 ota();setInterval(ota,3000);
+async function ha(){try{const j=await (await fetch("/api/ha")).json();$("#haInfo").textContent=j.status+(j.ageSec>=0?" (updated "+j.ageSec+" s ago)":"")}catch(e){}}
+ha();setInterval(ha,4000);
 $("#otaCheck").onclick=()=>fetch("/api/ota/check",{method:"POST"});
 $("#otaInstall").onclick=()=>{if(confirm("Install the update from GitHub? The Glance restarts when it's done."))fetch("/api/ota/install",{method:"POST"})};
 $("#otaUpload").onclick=()=>{const f=$("#otaFile").files[0];if(!f){$("#otaMsg").textContent="Choose a .bin file first.";return}

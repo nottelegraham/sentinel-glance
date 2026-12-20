@@ -198,6 +198,8 @@ static void drawTitleBar(const char* title, bool back) {
 const int TILE_X[] = {6, 164, 6, 164}, TILE_Y[] = {44, 44, 142, 142}, TW = 150, TH = 92;
 
 static void drawDoserPage();
+static void drawHaDash();
+static bool haDashActive();
 
 // ---------- page 1 graph: pH (left scale) and temperature (right scale) together ----------
 int homeRange = 1;   // index into RANGE_MIN; tap the graph to change
@@ -485,6 +487,7 @@ static void drawLayoutHome() {
 }
 
 static void drawHome() {
+  if (haDashActive()) { drawHaDash(); return; }   // Home Assistant dashboard replaces the home screen
   cv.fillRect(0, 0, 320, 38, C(COL_CARD));
   cv.drawFastHLine(0, 38, 320, C(COL_LINE));
   drawHamburger(12, 12, COL_INK);
@@ -846,6 +849,7 @@ static void tap(int x, int y) {
   bool backHit = x < 40 && y < 38;
   switch (screen) {
     case HOME:
+      if (haDashActive()) break;   // the dashboard is driven by the three buttons and swipes
       if (uiLayActive && uiLay.nScreens) {
         if (y < 38 && x < 44) screen = MENU;
         else if (y < 38 && x < 96) { alarmsFrom = HOME; screen = ALARMS; }
