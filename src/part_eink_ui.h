@@ -162,7 +162,7 @@ static void ekSettingsPage() {
     else if (otaLatest[0] && versionNewer(otaLatest, FW_VERSION)) snprintf(b, sizeof b, "v%s (update %s ready)", FW_VERSION, otaLatest);
     else snprintf(b, sizeof b, "v%s", FW_VERSION); }
   row("Firmware", b);
-  row("Updates", "every 15 min, sleeps between");
+  row("Updates", sc.ekSleep ? "every 15 min, sleeps between" : "always on, about every minute");
   if (apActive) { snprintf(b, sizeof b, "%s  192.168.8.1", apName); row("Hotspot", b); }
   text("Roller: up = settings, down = page 2, push = home", EK_W / 2, 284, F, EK_BLK, middle_center);
 }
@@ -296,7 +296,7 @@ static void einkLoop() {
   }
   // sleep once the awake window is over: never while the setup hotspot is the only way in, or during an update
   bool setupOnly = apActive && !staUp && !sc.ssid[0];
-  if (!setupOnly && otaProgress < 0 && !otaInstallReq && (int32_t)(ekAwakeUntil - millis()) <= 0) {
+  if (sc.ekSleep && !setupOnly && otaProgress < 0 && !otaInstallReq && (int32_t)(ekAwakeUntil - millis()) <= 0) {
     if (h != lastHash) einkPush((const uint8_t*)cv.getBuffer(), EK_W, EK_H, true);   // leave the newest picture behind
     einkSleepNow(key, millis() - lastDataMs);
   }
