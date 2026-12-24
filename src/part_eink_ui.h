@@ -267,7 +267,7 @@ static void ekPageQuanta() {
   }
   // level bars
   for (int g = 0; g < d.ng; g++) {
-    int y = 160 + g * 44;
+    int y = 154 + g * 44;
     char nm[12]; strlcpy(nm, d.g[g].name, sizeof nm);
     for (char* p = nm; *p; p++) *p = toupper((uint8_t)*p);
     if (g) { cv.fillRoundRect(22, y + 4, 16, 6, 3, C(EK_BLK)); cv.fillRoundRect(24, y + 6, 12, 2, 1, C(EK_WHT)); }
@@ -284,8 +284,9 @@ static void ekPageQuanta() {
   // next event
   char nx[56];
   if (nowMin >= 0 && qNext(d, (int)nowMin, nx, sizeof nx)) {
-    text("NEXT", 22, 253, B9, EK_BLK, middle_left);
-    fitText(nx, 70, 253, 308, EK_BLK, middle_left);
+    cv.drawFastHLine(22, 232, 356, C(EK_BLK));
+    text("NEXT", 22, 242, F9, EK_BLK, middle_left);
+    fitText(nx, 22, 257, 356, EK_BLK, middle_left, true);
   }
   // footer: intensity and acclimation
   cv.drawFastHLine(22, 270, 356, C(EK_BLK));
