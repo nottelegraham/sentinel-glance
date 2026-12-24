@@ -28,7 +28,7 @@
 #include "editorpage.h"
 #include "ota_certs.h"
 
-static const char* FW_VERSION = "0.12.2";
+static const char* FW_VERSION = "0.13.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 #ifdef BOARD_AITRIP
 static const char* FW_ASSET = "firmware-aitrip.bin";
@@ -153,6 +153,7 @@ static void systemToRtc() {
 #include "part_ui_core2.h"   // Core2 display: drawing, screens, touch input, alarm glow
 #include "part_ha_ui.h"   // two-page Home Assistant dashboard
 #ifdef BOARD_EINK
+#include "part_quanta.h"   // Quanta Controller reader for E-Ink page 3
 #include "part_eink_ui.h"   // E-Ink version of the dashboard, roller input and refresh plan
 #endif
 // ==========================================================================================
@@ -200,6 +201,9 @@ void setup() {
 
   xTaskCreatePinnedToCore(netTask, "net", 12288, nullptr, 1, nullptr, 0);
   xTaskCreatePinnedToCore(haTask, "ha", 10240, nullptr, 1, nullptr, 1);
+#ifdef BOARD_EINK
+  xTaskCreatePinnedToCore(quantaTask, "quanta", 8192, nullptr, 1, nullptr, 1);
+#endif
 }
 
 static uint32_t swallowUntil = 0;   // the touch that wakes the screen at night does nothing else

@@ -71,6 +71,7 @@ struct Config {
   char haIp[16];        // fallback when the .local name does not resolve
   char haToken[256];    // long-lived access token, typed on the setup page only
   float haPhTarget;     // pH target tick on the dashboard ring
+  char qHost[40];       // E-Ink page 3: Quanta Controller name or IP (empty = not set)
   bool ekSleep;         // E-Ink board only: true = battery saver (deep sleep between updates); false = always on (powered by USB)
 };
 
@@ -187,7 +188,7 @@ inline void configToJson(const Config& c, JsonDocument& d, bool includePass) {
   d["beep"] = c.beep; d["clock24"] = c.clock24; d["rotateSec"] = c.rotateSec;
   d["nightMode"] = c.nightMode; d["nightStart"] = c.nightStart; d["nightEnd"] = c.nightEnd;
   d["otaCheck"] = c.otaCheck;
-  d["haOn"] = c.haOn; d["haHost"] = c.haHost; d["haIp"] = c.haIp; d["haPhTarget"] = c.haPhTarget; d["ekSleep"] = c.ekSleep;
+  d["haOn"] = c.haOn; d["haHost"] = c.haHost; d["haIp"] = c.haIp; d["haPhTarget"] = c.haPhTarget; d["ekSleep"] = c.ekSleep; d["qHost"] = c.qHost;
   d["haToken"] = includePass ? c.haToken : (c.haToken[0] ? "********" : "");   // the token never leaves the device
 }
 
@@ -246,6 +247,7 @@ inline void configFromJson(Config& c, JsonDocument& d) {
   if (d["otaCheck"].is<bool>()) c.otaCheck = d["otaCheck"];
   if (d["haOn"].is<bool>()) c.haOn = d["haOn"];
   if (d["ekSleep"].is<bool>()) c.ekSleep = d["ekSleep"];
+  str(d["qHost"], c.qHost, sizeof c.qHost);
   str(d["haHost"], c.haHost, sizeof c.haHost); str(d["haIp"], c.haIp, sizeof c.haIp);
   if (d["haToken"].is<const char*>() && strcmp(d["haToken"].as<const char*>(), "********") != 0) {
     str(d["haToken"], c.haToken, sizeof c.haToken);
