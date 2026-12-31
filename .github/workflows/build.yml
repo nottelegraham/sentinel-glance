@@ -25,6 +25,12 @@ jobs:
         run: g++ -std=c++17 -o codec_test test/codec_test.cpp && ./codec_test
       - name: GHL API tests
         run: g++ -std=c++17 -Wall -Wextra -o ghl_api_test test/ghl_api_test.cpp && ./ghl_api_test
+      - name: Wi-Fi recovery tests
+        run: g++ -std=c++17 -Wall -Wextra -o wifi_watch_test test/wifi_watch_test.cpp && ./wifi_watch_test
+      - name: E32R35T touch tests
+        run: |
+          g++ -std=c++17 -Wall -Wextra -o touch_cal_test test/touch_cal_test.cpp && ./touch_cal_test
+          g++ -std=c++17 -Wall -Wextra -Itest/fakes -o touch_e35_test test/touch_e35_test.cpp && ./touch_e35_test
       - name: Install PlatformIO
         run: pip install platformio esptool
       - name: Check the tag matches FW_VERSION
@@ -33,7 +39,7 @@ jobs:
           v=$(sed -n 's/.*FW_VERSION = "\(.*\)".*/\1/p' src/main.cpp)
           [ "v$v" = "${GITHUB_REF_NAME}" ] || { echo "Tag ${GITHUB_REF_NAME} but FW_VERSION is $v"; exit 1; }
       - name: Build
-        run: pio run -e core2 -e aitrip -e eink -e eink_test
+        run: pio run -e core2 -e e32r35t -e aitrip -e eink -e eink_test
       - name: Layout tests
         run: g++ -std=c++17 -Wall -Wextra -I.pio/libdeps/core2/ArduinoJson/src -o layout_test test/layout_test.cpp && ./layout_test
       - name: Layout display-logic tests
@@ -55,6 +61,14 @@ jobs:
             0x8000 .pio/build/core2/partitions.bin \
             0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
             0x10000 .pio/build/core2/firmware.bin
+          # LCDWIKI E32R35T 3.5" touchscreen: the update image, and a full image for a blank board
+          cp .pio/build/e32r35t/firmware.bin out/firmware-e32r35t.bin
+          python -m esptool --chip esp32 merge_bin -o out/sentinel-glance-e32r35t-full.bin \
+            --flash_mode dio --flash_freq 40m --flash_size 4MB \
+            0x1000 .pio/build/e32r35t/bootloader.bin \
+            0x8000 .pio/build/e32r35t/partitions.bin \
+            0xe000 ~/.platformio/packages/framework-arduinoespressif32/tools/partitions/boot_app0.bin \
+            0x10000 .pio/build/e32r35t/firmware.bin
           # AITRIP ESP32-S3 touchscreen module: the update image, and a full image for a blank board
           for e in aitrip; do
             cp .pio/build/$e/firmware.bin out/firmware-$e.bin
