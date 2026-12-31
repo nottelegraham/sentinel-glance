@@ -18,6 +18,7 @@ char haStatus[48] = "off";              // guarded by mtx; shown on the setup pa
 volatile bool haPollNow = false;
 volatile bool haUseIp = false;          // which address worked last
 static char haResolved[16] = "";        // cached address of the .local name
+static bool haResolvedOld = false;      // the cached address did not answer: look the name up again, keep it only as a fallback
 static bool haMdnsUp = false;
 
 // Receives the history answer a few hundred bytes at a time and feeds the parser. Nothing is kept.
@@ -43,21 +44,24 @@ static bool haPickHost(const Config& c, char* out, size_t n) {
     if (WiFi.hostByName(c.haHost, ip)) { strlcpy(out, c.haHost, n); return true; }
     size_t L = strlen(c.haHost);
     if (L > 6 && !strcmp(c.haHost + L - 6, ".local")) {
-      if (haResolved[0]) { strlcpy(out, haResolved, n); return true; }
+      if (haResolved[0] && !haResolvedOld) { strlcpy(out, haResolved, n); return true; }
       if (!haMdnsUp) haMdnsUp = MDNS.begin("sentinel-glance");
       if (haMdnsUp) {
         char nm[40]; strlcpy(nm, c.haHost, sizeof nm); nm[L - 6] = 0;
         IPAddress r = MDNS.queryHost(nm, 2000);
-        if (r != IPAddress((uint32_t)0)) { snprintf(haResolved, sizeof haResolved, "%u.%u.%u.%u", r[0], r[1], r[2], r[3]); strlcpy(out, haResolved, n); return true; }
+        if (r != IPAddress((uint32_t)0)) { snprintf(haResolved, sizeof haResolved, "%u.%u.%u.%u", r[0], r[1], r[2], r[3]); haResolvedOld = false; strlcpy(out, haResolved, n); return true; }
       }
+      if (haResolved[0]) { strlcpy(out, haResolved, n); return true; }
     }
   }
   return false;
 }
 
-static int haRequest(HTTPClient& http, const Config& c, const char* host, const char* path, const char* body) {
+// `client` limits the whole request in time: HTTPClient alone waits for ever if Wi-Fi drops halfway through an answer,
+// and then this task never polled again until a restart.
+static int haRequest(HTTPClient& http, BudgetClient& client, const Config& c, const char* host, const char* path, const char* body) {
   char url[400]; snprintf(url, sizeof url, "http://%s%s", host, path);
-  if (!http.begin(url)) return -1;
+  if (!http.begin(client, url)) return -1;
   char auth[300]; snprintf(auth, sizeof auth, "Bearer %s", c.haToken);
   http.addHeader("Authorization", auth);
   http.setConnectTimeout(4000); http.setTimeout(8000);
@@ -74,14 +78,17 @@ static void haExplain(int code, char* out, size_t n) {
 static bool haPoll(const Config& c, const char* host) {
   static char body[2400];
   if (!hadash::buildRequest(body, sizeof body)) { haSetStatus("request too long"); return false; }
+  BudgetClient client(20000, 64 * 1024);
   HTTPClient http;
-  int code = haRequest(http, c, host, "/api/template", body);
+  int code = haRequest(http, client, c, host, "/api/template", body);
   if (code != 200) { http.end(); char m[48]; haExplain(code, m, sizeof m); haSetStatus(m); return false; }
-  String ans = http.getString();
+  String ans;
+  int got = readBudgetBody(http, client, ans);
   http.end();
+  if (got != 200) { haSetStatus("answer cut off"); return false; }
   hadash::Values v;
   if (!hadash::parse(ans.c_str(), v)) { haSetStatus("unreadable answer"); return false; }
-  { Lock l; haVals = v; haValsAt = millis() ? millis() : 1; strlcpy(haStatus, "OK", sizeof haStatus); }
+  { Lock l; haVals = v; haValsAt = millis() ? millis() : 1; strlcpy(haStatus, "OK", sizeof haStatus); answers++; }
   return true;
 }
 
@@ -96,12 +103,13 @@ static bool haHistory(const Config& c, const char* host) {
   static hadash::HistFeed feed;
   feed.reset();
   HaSink sink(&feed);
+  BudgetClient client(120000, 16 * 1024 * 1024);
   HTTPClient http;
-  http.setTimeout(20000);
-  int code = haRequest(http, c, host, path, nullptr);
+  int code = haRequest(http, client, c, host, path, nullptr);
   if (code != 200) { http.end(); return false; }
-  http.writeToStream(&sink);
+  int wrote = http.writeToStream(&sink);
   http.end();
+  if (wrote < 0 || client.failed()) return false;   // cut off: keep the last good numbers
   Lock l;
   for (int i = 0; i < hadash::PUMPS; i++) haMlDay[i] = feed.mlPerDay(i, (int64_t)now);
   haHaveHist = true;
@@ -130,6 +138,7 @@ static void haTask(void*) {
     bool ok = haPoll(c, host);
     if (!ok && c.haIp[0] && strcmp(host, c.haIp)) { haUseIp = true; ok = haPoll(c, c.haIp); if (ok) strlcpy(host, c.haIp, sizeof host); }
     else if (ok) haUseIp = !strcmp(host, c.haIp) && c.haIp[0];
+    if (!ok) { haUseIp = false; haResolvedOld = true; }   // nothing worked: start from the name again, the address may have changed
 #ifdef BOARD_EINK   // the doser history is heavy: read it every 6 h, not on every wake
     bool histDue = (int32_t)(now - nextHist) >= 0 && timeValid() && (!ekRtcHistAt || (int64_t)time(nullptr) - ekRtcHistAt >= 6 * 3600);
 #else

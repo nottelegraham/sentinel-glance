@@ -22,6 +22,7 @@ static QData qd;                       // guarded by mtx
 static uint32_t qdAt = 0;              // millis() of the last good state read, 0 = never
 static char qStatus[40] = "off";       // guarded by mtx; shown on the settings page
 static char qResolved[20] = "";        // cached address of the .local name
+static bool qResolvedOld = false;      // it did not answer last time
 
 static void qSet(const char* s) { Lock l; strlcpy(qStatus, s, sizeof qStatus); }
 static bool qIsFresh() { return qdAt && (uint32_t)(millis() - qdAt) < Q_STALE_MS; }
@@ -36,26 +37,29 @@ static bool qPickHost(const char* name, char* out, size_t n) {
   if (WiFi.hostByName(name, a)) { snprintf(out, n, "%u.%u.%u.%u", a[0], a[1], a[2], a[3]); return true; }
   size_t L = strlen(name);
   if (L > 6 && !strcmp(name + L - 6, ".local")) {
-    if (qResolved[0]) { strlcpy(out, qResolved, n); return true; }
+    if (qResolved[0] && !qResolvedOld) { strlcpy(out, qResolved, n); return true; }
     if (!haMdnsUp) haMdnsUp = MDNS.begin("sentinel-glance");
     if (haMdnsUp) {
       char nm[40]; strlcpy(nm, name, sizeof nm); nm[L - 6] = 0;
       IPAddress r = MDNS.queryHost(nm, 2000);
-      if (r != IPAddress((uint32_t)0)) { snprintf(qResolved, sizeof qResolved, "%u.%u.%u.%u", r[0], r[1], r[2], r[3]); strlcpy(out, qResolved, n); return true; }
+      if (r != IPAddress((uint32_t)0)) { snprintf(qResolved, sizeof qResolved, "%u.%u.%u.%u", r[0], r[1], r[2], r[3]); qResolvedOld = false; strlcpy(out, qResolved, n); return true; }
     }
+    if (qResolved[0]) { strlcpy(out, qResolved, n); return true; }
   }
   return false;
 }
 
 static bool qGet(const char* host, const char* path, String& out, int& code) {
+  BudgetClient client(15000, 64 * 1024);   // see haRequest()
   HTTPClient http;
   char url[96]; snprintf(url, sizeof url, "http://%s%s", host, path);
-  if (!http.begin(url)) { code = -1; return false; }
+  if (!http.begin(client, url)) { code = -1; return false; }
   http.setConnectTimeout(3000); http.setTimeout(6000);
   code = http.GET();
   if (code != 200) { http.end(); return false; }
-  out = http.getString();
+  int got = readBudgetBody(http, client, out);
   http.end();
+  if (got != 200) { code = got; return false; }
   return true;
 }
 
@@ -120,7 +124,7 @@ static void quantaTask(void*) {
     if (!qPickHost(host, ip, sizeof ip)) { qSet("name not found: use the IP"); continue; }
     String body; int code = 0;
     if (!qGet(ip, "/api/state", body, code)) {
-      qResolved[0] = 0;
+      qResolvedOld = true;   // look the name up again; the old address stays as a fallback
       char m[40];
       if (code < 0) strlcpy(m, "no answer from the controller", sizeof m); else snprintf(m, sizeof m, "controller answered HTTP %d", code);
       qSet(m); continue;
@@ -133,7 +137,7 @@ static void quantaTask(void*) {
       if (qGet(ip, "/api/config", cb, code)) qParseCfg(cb, n);
       else if (!n.haveCfg) { qSet("could not read the schedule"); continue; }
     }
-    { Lock l; qd = n; qdAt = millis() ? millis() : 1; strlcpy(qStatus, n.ng ? "OK" : "no light groups", sizeof qStatus); }
+    { Lock l; qd = n; qdAt = millis() ? millis() : 1; strlcpy(qStatus, n.ng ? "OK" : "no light groups", sizeof qStatus); answers++; }
   }
 }
 

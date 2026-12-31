@@ -16,13 +16,20 @@
 #ifdef BOARD_EINK   // no PSRAM and no graphs on this board: keep the rings tiny
 constexpr int FINE_LEN = 60;
 constexpr int COARSE_LEN = 8;
+#elif defined(BOARD_E32R35T)   // no PSRAM: 1 hour of minutes and 24 hours of 15-minute averages
+constexpr int FINE_LEN = 60;
+constexpr int COARSE_LEN = 96;
 #else
 constexpr int FINE_LEN = 7 * 1440;      // minutes
 constexpr int COARSE_LEN = 90 * 96;     // quarter hours
 #endif
+#ifdef BOARD_E32R35T
+constexpr int NRANGE = 3;               // 1 h, 6 h, 24 h
+#else
 constexpr int NRANGE = 5;
-extern const int RANGE_MIN[NRANGE] = {60, 360, 1440, 10080, 129600};   // 1 h, 6 h, 24 h, 7 d, 90 d
-const char* RANGE_TXT[NRANGE] = {"1h", "6h", "24h", "7d", "90d"};
+#endif
+const int RANGE_MIN[] = {60, 360, 1440, 10080, 129600};   // 1 h, 6 h, 24 h, 7 d, 90 d
+const char* RANGE_TXT[] = {"1h", "6h", "24h", "7d", "90d"};
 const char* FINE_LOG = "/hist_1m.log";
 const char* COARSE_LOG = "/hist_15m.log";
 constexpr uint32_t LOG_MAGIC = 0x31484C47;   // "GLH1"
@@ -39,7 +46,7 @@ float* fineH[NH];
 float* coarseH[NH];
 int32_t fineLast = -1, coarseLast = -1;     // newest slot written (-1 = empty)
 float qSum[NH]; uint16_t qCnt[NH]; int32_t qCur = -1;
-float* gbuf = nullptr;                      // shared scratch for drawing (FINE_LEN floats)
+float* gbuf = nullptr;                      // shared scratch for drawing (the longer ring)
 volatile bool histDeleteReq = false;
 bool fsOk = false;
 
@@ -78,13 +85,13 @@ static void clearTileHistory(int t) {   // caller holds the lock
 // Fills buf with the whole window for range r (oldest → newest, NaN = no data). Returns its length.
 static int gatherRange(int t, int r, float* buf) {
   Lock l;
-  if (r < 4) {
+  if (RANGE_MIN[r] <= FINE_LEN) {
     int n = RANGE_MIN[r];
     int32_t end = timeValid() ? nowMinute() : fineLast;
     for (int k = 0; k < n; k++) buf[k] = ringGet(fineH, FINE_LEN, fineLast, t, end - n + 1 + k);
     return n;
   }
-  int n = COARSE_LEN;
+  int n = min(RANGE_MIN[r] / 15, COARSE_LEN);
   int32_t end = timeValid() ? nowMinute() / 15 : coarseLast;
   for (int k = 0; k < n; k++) buf[k] = ringGet(coarseH, COARSE_LEN, coarseLast, t, end - n + 1 + k);
   return n;

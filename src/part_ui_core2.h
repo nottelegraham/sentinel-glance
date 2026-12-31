@@ -131,6 +131,14 @@ static void evaluateAlarms() {
 }
 
 // ---------- drawing primitives ----------
+// While one of these exists, x offsets around cx keep the proportions of a circle there. Only the 3.5" board needs it: its
+// screen is wider than the layout (strip_canvas.h).
+#ifdef BOARD_E32R35T
+struct RoundAt { explicit RoundAt(int cx) { cv.anchor(cx); } ~RoundAt() { cv.anchorOff(); } };
+#else
+struct RoundAt { explicit RoundAt(int) {} ~RoundAt() {} };
+#endif
+
 static void text(const char* s, int x, int y, const lgfx::IFont* f, uint32_t col, lgfx::textdatum_t datum) {
   cv.setFont(f); cv.setTextColor(C(col)); cv.setTextDatum(datum); cv.drawString(s, x, y);
 }
@@ -140,6 +148,7 @@ static void drawHamburger(int x, int y, uint32_t col) {
 }
 
 static void drawBell(int cx, int cy, uint32_t col) {
+  RoundAt r(cx);
   cv.fillCircle(cx, cy - 3, 7, C(col));
   cv.fillRect(cx - 7, cy - 3, 15, 8, C(col));
   cv.fillRoundRect(cx - 10, cy + 4, 21, 3, 1, C(col));
@@ -203,6 +212,7 @@ const int TILE_X[] = {6, 164, 6, 164}, TILE_Y[] = {44, 44, 142, 142}, TW = 150, 
 
 static void drawDoserPage();
 static void drawHaDash();
+extern int haPage;
 static bool haDashActive();
 
 // ---------- page 1 graph: pH (left scale) and temperature (right scale) together ----------
@@ -367,6 +377,7 @@ static void drawLayRings(int x, int y, int wd, int ht, const layout::Widget& w) 
     float ang = (270 + sweep) * 0.0174533f;
     float rm = (ri + ro) / 2.0f;
     int px = cx + (int)lroundf(rm * cosf(ang)), py = cy + (int)lroundf(rm * sinf(ang));
+    RoundAt r(cx);
     cv.fillCircle(px, py, th / 2 + 1, C(0xFFFFFF));
     cv.fillCircle(px, py, max(th / 2 - 1, 1), C(ac));
   }
@@ -710,6 +721,11 @@ static void drawAlarms() {
 }
 
 const char* BRIGHT_TXT[] = {"25%", "50%", "75%", "100%"};
+#ifdef BOARD_E32R35T
+constexpr bool GLOW_HAS_LEVEL = false, HAS_BEEP = false;   // its LED is only on or off, and the speaker is not used
+#else
+constexpr bool GLOW_HAS_LEVEL = true, HAS_BEEP = true;
+#endif
 const char* GLOW_TXT[] = {"Low", "Medium", "High"};
 
 constexpr int SET_ROW_H = 32, SET_ROWS = 6, SET2_ROW_H = 32, SET2_ROWS = 4;
@@ -743,8 +759,8 @@ static void drawSettings2() {
   const int H = SET2_ROW_H;
   drawRow(44 + 0 * H, "Red glow on alarm", sc.glowAlarm ? "On" : "Off", COL_ACC, H);
   drawRow(44 + 1 * H, "Amber glow when offline", sc.glowOffline ? "On" : "Off", COL_ACC, H);
-  drawRow(44 + 2 * H, "Glow brightness", GLOW_TXT[sc.glowLevel], COL_ACC, H);
-  drawRow(44 + 3 * H, "Beep on new alarm", sc.beep ? "On" : "Off", COL_ACC, H);
+  drawRow(44 + 2 * H, "Glow brightness", GLOW_HAS_LEVEL ? GLOW_TXT[sc.glowLevel] : "Not on this board", GLOW_HAS_LEVEL ? COL_ACC : COL_MUTE, H);
+  drawRow(44 + 3 * H, "Beep on new alarm", HAS_BEEP ? (sc.beep ? "On" : "Off") : "Not on this board", HAS_BEEP ? COL_ACC : COL_MUTE, H);
   text("Pump sizes and low % are on the setup page.", 160, 222, &fonts::Font2, COL_MUTE, middle_center);
 }
 
@@ -795,7 +811,7 @@ static void drawAbout() {
     else strlcpy(b, otaStatus, sizeof b); }
   if (b[0]) text(b, 20, 160, &fonts::Font2, COL_ACC, top_left);
   text("TelegrahamTested", 20, 180, &fonts::FreeSansBold9pt7b, COL_ACC, top_left);
-#if !defined(BOARD_AITRIP) && !defined(BOARD_EINK)   // these modules have no battery gauge
+#if !defined(BOARD_AITRIP) && !defined(BOARD_EINK) && !defined(BOARD_E32R35T)   // these modules have no battery gauge
   snprintf(b, sizeof b, "Battery %d%%  %s", M5.Power.getBatteryLevel(), M5.Power.isCharging() ? "charging" : "");
   text(b, 20, 204, &fonts::Font2, COL_MUTE, top_left);
 #endif
@@ -811,6 +827,26 @@ static void drawSetup() {
   text("192.168.8.1", 160, 158, &fonts::FreeSansBold12pt7b, COL_ACC, middle_center);
   text("3. Pick your network and save", 24, 178, &fonts::FreeSans9pt7b, COL_INK, top_left);
 }
+
+#ifdef BOARD_E32R35T
+// Resistive touch: four taps the first time, and again after holding a finger still for 5 seconds.
+static void drawTouchSetup() {
+  bool again = M5.Touch.calRetry && M5.Touch.calStep == 0;
+  text("Touch setup", 160, 62, &fonts::FreeSansBold12pt7b, COL_INK, middle_center);
+  text(again ? "That didn't line up. Try again." : "Tap the center of each target.", 160, 88, &fonts::FreeSans9pt7b, again ? COL_RED : COL_MUTE, middle_center);
+  char b[12]; snprintf(b, sizeof b, "%d of 4", M5.Touch.calStep + 1);
+  text(b, 160, 158, &fonts::FreeSans9pt7b, COL_MUTE, middle_center);
+  int x = E35Touch::TARGET_X[M5.Touch.calStep & 3], y = E35Touch::TARGET_Y[M5.Touch.calStep & 3];
+  RoundAt r(x);
+  cv.fillCircle(x, y, 14, C(COL_ACC));
+  cv.fillCircle(x, y, 11, C(COL_CARD));
+  cv.fillCircle(x, y, 3, C(COL_RED));
+}
+static void drawTouchHint() {
+  cv.fillRect(0, 214, 320, 26, C(COL_ACC));
+  text("Tap anywhere to set up touch", 160, 227, &fonts::FreeSansBold9pt7b, 0xFFFFFF, middle_center);
+}
+#endif
 
 // ---------- input ----------
 static void applySetting2(int row) {
@@ -855,7 +891,11 @@ static void tap(int x, int y) {
   bool backHit = x < 40 && y < 38;
   switch (screen) {
     case HOME:
+#ifdef BOARD_E32R35T
+      if (haDashActive()) { if (y < 38) screen = MENU; else haPage ^= 1; break; }   // no buttons: tap the top bar for the menu, anywhere else for the other page
+#else
       if (haDashActive()) break;   // the dashboard is driven by the three buttons and swipes
+#endif
       if (uiLayActive && uiLay.nScreens) {
         if (y < 38 && x < 44) screen = MENU;
         else if (y < 38 && x < 96) { alarmsFrom = HOME; screen = ALARMS; }
@@ -907,6 +947,12 @@ static void tap(int x, int y) {
 }
 
 // ---------- glow ----------
+#ifdef BOARD_E32R35T   // the LED on the board: blinks red on an alarm, amber when a controller stops answering
+static void updateGlow() {
+  if (alarmCount && sc.glowAlarm) M5.led((millis() / 800) % 2 == 0, false);
+  else M5.led(offlineCount && sc.glowOffline, offlineCount && sc.glowOffline);
+}
+#else
 static void updateGlow() {
   static uint32_t lastColor = 0xFFFFFFFF;
   int pin = glowGpio(sc.glowPort), count = sc.glowCount;
@@ -931,4 +977,4 @@ static void updateGlow() {
   for (int i = 0; i < glowCountNow; i++) glow.setPixelColor(i, c);
   glow.show();
 }
-
+#endif

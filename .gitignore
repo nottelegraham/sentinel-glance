@@ -8,3 +8,6 @@ codec_test
 ghl_api_test
 layout_test
 layout_eval_test
+wifi_watch_test
+touch_cal_test
+touch_e35_test

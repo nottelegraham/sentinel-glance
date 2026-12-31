@@ -9,6 +9,14 @@ It's read-only. It sends register reads only and never writes to a controller. N
 
 Tested on a ProfiLux Mini (firmware 1.23) and one Master Doser 2.1. The ProfiLux 4 and Light follow the same register layout per GHL Connect's code, but haven't been tested yet. Reports are welcome.
 
+## Boards
+- **M5Stack Core2** (`firmware.bin`)
+- **LCDWIKI E32R35T**, 3.5-inch touchscreen (`firmware-e32r35t.bin`), see [below](#35-inch-touchscreen-e32r35t)
+- **AITRIP ESP32-S3**, 2.8-inch touchscreen (`firmware-aitrip.bin`)
+- **Elecrow CrowPanel 4.2-inch E-Ink** (`firmware-eink.bin`)
+
+Always install the file for your own board.
+
 ## Screens
 - **Home:** clock, hamburger menu, an alarm bell with a count, and two pages that alternate every 10 s.
   - **Page 1:** tiles 1 and 2 (temperature and pH by default), with one graph below spanning both. Tile 1 uses the right scale and tile 2 the left, each in its tile's colour. Tap the graph to switch between 1 h, 6 h and 24 h. Tap a tile for its own graph.
@@ -149,6 +157,8 @@ Live registers:
 
 **Master Doser 2.1:** the Glance opens TCP 10001, sends a 13-byte request for each pump it shows, and decodes the echoed field's nibble-encoded mL value (variable width, up to 3,000 L). Two tries per pump. The doser has no alarm register the Glance reads, so doser tiles alarm only on their low %. The request frames were captured from one doser. If yours doesn't answer, open an issue with a capture.
 
+**Lost Wi-Fi (v0.14.0):** the Glance gets back on by itself; it never needs a restart. It tries again 3 seconds after a drop and then every 20 seconds for as long as it takes, and every fourth try also restarts the radio. If Wi-Fi looks connected but nothing has answered for 10 minutes, it rejoins. The setup hotspot opens after 5 minutes without Wi-Fi (30 seconds if it could not join at power-on).
+
 **Polling:** one controller per 30 s slot, in turn: with two controllers each is read once a minute, with six every 3 minutes.
 - 15 s reply watchdog.
 - Reconnect backoff 2/5/10/15/30 s.
@@ -166,6 +176,17 @@ Live registers:
 Open `http://<glance-ip>/editor` (or `192.168.8.1/editor` on the setup hotspot) to choose what the Core2 shows. Until you save a layout the Glance keeps its original home screen. In the editor you add values (a controller register, a doser pump or a GHL API value), place them as tiles on a grid, add more screens, and save. "Go back to the original home screen" on the System tab removes the saved layout.
 
 A ProfiLux 4 or Mitras LX7/LX8 is added on the setup page with type "ProfiLux 4 / Mitras (GHL API)". Switch the GHL API on in the controller first (it is off by default and is switched off again by a firmware update; a Sentinel Flash update from 0.13.18 on puts it back). The Glance then opens `ws://<controller>/ghl-api/`, asks for each value in the layout one at a time every 15 seconds, and only ever sends allow-listed GET commands. Add the values as "GHL API value" in the editor, for example `SENSOR[0] ACTVALUE`.
+
+## 3.5-inch touchscreen (E32R35T)
+The LCDWIKI E32R35T, also sold as "3.5inch ESP32-32E Display": classic ESP32, 4 MB flash, 480 × 320 ST7796 screen, resistive touch. Added in v0.14.0. **The build has been tested in a simulator only, not yet on a physical board.** Similar-looking 3.5-inch boards can use different pins or a different touch chip; this build is only for the E32R35T.
+
+- **Install:** flash `sentinel-glance-e32r35t-full.bin` at address `0x0`, or run `BOARD=e32r35t ./build_and_flash.sh`. After that it updates over Wi-Fi like the others.
+- **Touch setup:** on first start, tap the center of four targets. If you skip it, the Glance carries on after 30 seconds; tap anywhere to come back to it. To redo it, hold a finger still on the screen for 5 seconds.
+- **Screens:** the same as the Core2, drawn at the full 480 × 320. In the editor, it shows the Core2 layout.
+- **Home Assistant dashboard:** tap the top bar for the menu and anywhere else for the other page. Swipes work too.
+- **BOOT button:** back to the first page.
+- **Alarm light:** the board's own LED blinks red on an alarm and shows amber when a controller stops answering. No NeoPixel is needed.
+- **Differences from the Core2:** no beep, and history is 1 hour at 1-minute detail and 24 hours of 15-minute averages, because the board has no extra memory.
 
 ## Night mode
 Night mode saves the backlight, the one part that wears from running 24/7. The IPS screen itself doesn't burn in.

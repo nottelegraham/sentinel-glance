@@ -50,7 +50,7 @@ button.danger{background:#fff;color:var(--red);border:1px solid var(--red)}butto
 <section><h2>Night</h2><div class="row3"><div><label>Night mode</label><select id="nightMode"><option value="0">Off</option><option value="1">Dim the screen</option><option value="2">Screen off</option></select></div><div><label>From (hour, 0–23)</label><input id="nightStart" type="number" min="0" max="23"></div><div><label>Until (hour, 0–23)</label><input id="nightEnd" type="number" min="0" max="23"></div></div><small>A touch wakes the screen for a minute. Any alarm brings it to full brightness. The glow is not affected.</small></section>
 
 <section><h2>Home Assistant dashboard</h2>
-<span class="chk"><input type="checkbox" id="haOn">Show the two-page Home Assistant dashboard on the Core2</span>
+<span class="chk"><input type="checkbox" id="haOn">Show the two-page Home Assistant dashboard on this Glance</span>
 <div class="row"><div><label>Home Assistant address</label><input id="haHost" placeholder="homeassistant.local" autocomplete="off"></div>
 <div><label>IP address (if the name does not work)</label><input id="haIp" placeholder="192.168.4.x" autocomplete="off"></div></div>
 <label>Long-lived access token</label><input id="haToken" type="password" placeholder="Create it on your Home Assistant profile page and type it here" autocomplete="off">
@@ -66,7 +66,7 @@ button.danger{background:#fff;color:var(--red);border:1px solid var(--red)}butto
 <span class="chk"><input type="checkbox" id="otaDaily">Check GitHub once a day and show new versions under About</span>
 <p id="otaMsg"></p><small>The Glance keeps its settings and history through an update and restarts when it's done. Installs only happen when you press a button here.</small></section>
 
-<section><h2>History</h2><small>The Glance keeps 7 days at 1-minute detail and 90 days of 15-minute averages, saved in its flash. Delete it from Display settings on the device.</small>
+<section><h2>History</h2><small>The Glance keeps 7 days at 1-minute detail and 90 days of 15-minute averages, saved in its flash. The 3.5-inch E32R35T has less memory: 1 hour and 24 hours. Delete it from Display settings on the device.</small>
 <p><a href="/api/history.csv?r=7d">Download 7 days (1-minute) CSV</a><br><a href="/api/history.csv?r=90d">Download 90 days (15-minute) CSV</a></p></section>
 
 <div class="bar"><button id="save">Save</button><span id="msg"></span></div>

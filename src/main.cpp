@@ -1,6 +1,6 @@
 // Sentinel Glance: four-tile at-a-glance display for GHL ProfiLux controllers (Mini, Light Wi-Fi, ProfiLux 4)
 // and GHL Master Doser 2.1, up to six devices.
-// Hardware: M5Stack Core2 or an AITRIP ESP32-S3 2.8" touchscreen module (see board.h), plus a NeoPixel alarm light inside the back (G25) or on Port A (G32 / G33).
+// Hardware: M5Stack Core2, AITRIP ESP32-S3 2.8" touchscreen, LCDWIKI E32R35T 3.5" touchscreen or CrowPanel 4.2" E-Ink (see board.h), plus a NeoPixel alarm light inside the back (G25) or on Port A (G32 / G33).
 // Read-only: the Glance only sends register READ requests. It never writes to a controller.
 //
 //   Home      : clock, hamburger menu, alarm bell, four tiles. Tap a tile for its graph.
@@ -27,13 +27,16 @@
 #include "webpage.h"
 #include "editorpage.h"
 #include "ota_certs.h"
+#include "wifi_watch.h"
 
-static const char* FW_VERSION = "0.13.1";
+static const char* FW_VERSION = "0.14.0";
 static const char* GITHUB_REPO = "nottelegraham/sentinel-glance";   // releases carry firmware.bin
 #ifdef BOARD_AITRIP
 static const char* FW_ASSET = "firmware-aitrip.bin";
 #elif defined(BOARD_EINK)
 static const char* FW_ASSET = "firmware-eink.bin";
+#elif defined(BOARD_E32R35T)
+static const char* FW_ASSET = "firmware-e32r35t.bin";
 #else
 static const char* FW_ASSET = "firmware.bin";
 #endif
@@ -94,6 +97,7 @@ volatile bool apActive = false, apAuto = false, staUp = false;
 char apName[24];
 char ipText[20] = "";
 volatile int staRssi = 0;
+volatile uint32_t answers = 0;   // goes up with every good answer from anything on the network (see wifi_watch.h)
 
 WebServer server(80);
 DNSServer dns;
@@ -177,7 +181,7 @@ void setup() {
     for (int k = 0; k < COARSE_LEN; k++) coarseH[t][k] = NAN;
     qSum[t] = 0; qCnt[t] = 0;
   }
-  gbuf = (float*)ps_malloc(FINE_LEN * sizeof(float));
+  gbuf = (float*)ps_malloc(max(FINE_LEN, COARSE_LEN) * sizeof(float));
 
   uint64_t efuse = ESP.getEfuseMac();   // bytes LSB-first: last two MAC bytes are 4 and 5
   snprintf(apName, sizeof apName, "Glance-%02X%02X", (unsigned)((efuse >> 32) & 0xFF), (unsigned)((efuse >> 40) & 0xFF));
@@ -193,6 +197,8 @@ void setup() {
   cv.createSprite(EK_W, EK_H);
   einkInit();
   einkUiInit();
+#elif defined(BOARD_E32R35T)
+  if (!cv.begin()) Serial.println("[no memory for the screen buffer]");
 #else
   cv.setColorDepth(16);
   cv.setPsram(true);
@@ -263,7 +269,7 @@ void loop() {
     if (M5.BtnA.wasClicked()) { screen = MENU; btnAUsed = true; touchAt = millis(); }
     if (M5.BtnB.wasClicked()) { haPage = 0; touchAt = millis(); }
     if (M5.BtnC.wasClicked()) { haPage = 1; touchAt = millis(); }
-#ifdef BOARD_AITRIP   // no screen buttons on this board: home: swipe right = settings, swipe left = page 2; page 2: swipe right = back to home
+#if defined(BOARD_AITRIP) || defined(BOARD_E32R35T)   // no screen buttons on these boards: home: swipe right = settings, swipe left = page 2; page 2: swipe right = back to home
     if (td.wasFlicked() && abs(td.distanceX()) > 40 && abs(td.distanceX()) > abs(td.distanceY())) {
       if (td.distanceX() > 0) { if (haPage) haPage = 0; else { screen = MENU; btnAUsed = true; } } else haPage = 1;
       touchAt = millis();
@@ -285,7 +291,15 @@ void loop() {
   if (M5.BtnA.wasClicked() && !btnAUsed && (int32_t)(swallowUntil - millis()) <= 0 && screen != HOME && screen != SETUP)
     screen = (screen == DETAIL || screen == MENU) ? HOME : (screen == ALARMS ? alarmsFrom : MENU);
 
+#ifdef BOARD_E32R35T
+  if (M5.Boot.wasClicked()) { screen = HOME; haPage = 0; homePage = 0; touchAt = millis(); }
+#endif
+
+  auto paint = [] {
   cv.fillScreen(C(COL_BG));
+#ifdef BOARD_E32R35T
+  if (M5.Touch.calOn) { drawTouchSetup(); return; }
+#endif
   switch (screen) {
     case HOME: drawHome(); break;
     case DETAIL: drawDetail(); break;
@@ -297,7 +311,23 @@ void loop() {
     case ABOUT: drawAbout(); break;
     case SETUP: drawSetup(); break;
   }
+#ifdef BOARD_E32R35T
+  if (!M5.Touch.calibrated) drawTouchHint();
+#endif
+  };
+#ifdef BOARD_E32R35T   // a frame takes a while here (16 strips), so draw twice a second and right after a touch
+  static uint32_t paintedAt = 0, resentAt = 0;
+  static bool wasCal = false;
+  bool act = anyPress || td.wasClicked() || td.wasFlicked() || M5.Boot.wasClicked() || M5.Touch.calOn != wasCal;
+  if (millis() - resentAt >= 60000) { resentAt = millis(); cv.resendAll(); }   // in case electrical noise upset the screen
+  if (act || millis() - paintedAt >= 500) {
+    paintedAt = millis(); wasCal = M5.Touch.calOn;
+    cv.frame(paint, [] { M5.Touch.sample(); });
+  }
+#else
+  paint();
   cv.pushSprite(0, 0);
+#endif
 
   updateGlow();
   delay(30);

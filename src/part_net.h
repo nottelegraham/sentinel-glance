@@ -4,15 +4,18 @@
 #pragma once
 // GET /api_wifi/v1/status → token. Blocking (≤ ~6 s).
 static bool fetchIdentity(int i, const char* host) {
+  BudgetClient client(10000, 16 * 1024);   // HTTPClient alone waits for ever if Wi-Fi drops halfway through an answer
   HTTPClient http;
   http.setConnectTimeout(4000);
   http.setTimeout(5000);
   String url = String("http://") + host + "/api_wifi/v1/status";
-  if (!http.begin(url)) return false;
+  if (!http.begin(client, url)) return false;
   int code = http.GET();
   if (code != 200) { http.end(); snprintf(dev[i].status, sizeof dev[i].status, code < 0 ? "no answer" : "status HTTP %d", code); return false; }
-  String body = http.getString();
+  String body;
+  int got = readBudgetBody(http, client, body);
   http.end();
+  if (got != 200) { strlcpy(dev[i].status, "answer cut off", 40); return false; }
   JsonDocument d;
   if (deserializeJson(d, body) != DeserializationError::Ok) { strlcpy(dev[i].status, "bad status JSON", 40); return false; }
   JsonObject cd = d["ConnectedDevice"];
@@ -57,7 +60,7 @@ static void onWs(int i, WStype_t type, uint8_t* p, size_t len) {
         }
       });
       if (n >= 0) {
-        d.waiting = false; d.lastReply = now; d.everReplied = true; d.backoff = 0;
+        d.waiting = false; d.lastReply = now; d.everReplied = true; answers++; d.backoff = 0;
         snprintf(d.status, sizeof d.status, "ok");
       }
     } break;
@@ -103,13 +106,13 @@ static void onWsApi(int i, WStype_t type, uint8_t* p, size_t len) {
       int k = a.inflight;
       if (o == ghlapi::Outcome::Value) {
         if (k >= 0 && k < lay.nSources) { srcState[k].raw = r.num; srcState[k].valid = true; srcState[k].at = now; }
-        dev[i].lastReply = now; dev[i].everReplied = true; dev[i].backoff = 0; strlcpy(dev[i].status, "ok", 40);
+        dev[i].lastReply = now; dev[i].everReplied = true; answers++; dev[i].backoff = 0; strlcpy(dev[i].status, "ok", 40);
       } else if (o == ghlapi::Outcome::ApiOff) {
         if (k >= 0 && k < lay.nSources) srcState[k].valid = false;
         snprintf(dev[i].status, sizeof dev[i].status, "%s", ghlapi::nackText(-105));
       } else {   // this one value failed; the controller itself answered
         if (k >= 0 && k < lay.nSources) srcState[k].valid = false;
-        dev[i].lastReply = now; dev[i].everReplied = true;
+        dev[i].lastReply = now; dev[i].everReplied = true; answers++;
         snprintf(dev[i].status, sizeof dev[i].status, "%s", r.kind == ghlapi::Kind::Nack ? ghlapi::nackText(r.code) : "unexpected reply");
       }
       a.waiting = false; a.timeouts = 0;
@@ -305,7 +308,7 @@ static void readDoser(int i) {
     }
   }
   Lock l;
-  if (ok) { dev[i].lastReply = millis(); dev[i].everReplied = true; strlcpy(dev[i].status, "ok", 40); }
+  if (ok) { dev[i].lastReply = millis(); dev[i].everReplied = true; answers++; strlcpy(dev[i].status, "ok", 40); }
   else strlcpy(dev[i].status, "no answer on 10001", 40);
 }
 
@@ -313,6 +316,36 @@ static void readDoser(int i) {
 static volatile const char* netWhere = "start";
 static volatile uint32_t netWhereAt = 0;
 #define NW(x) do { netWhere = (x); netWhereAt = millis(); } while (0)
+// Joins the saved network again. `fullReset` also switches the radio off and on, which is what a power cycle does for Wi-Fi.
+static void wifiRejoin(const char* ssid, const char* pass, bool fullReset) {
+  Serial.printf("[wifi: %s]\n", fullReset ? "radio restart and rejoin" : "rejoin");
+  bool ap = apActive, autoAp = apAuto;
+  if (fullReset) {
+    if (ap) stopAP();
+    WiFi.disconnect(true);
+    WiFi.mode(WIFI_OFF);
+    delay(200);
+    WiFi.mode(WIFI_STA);
+    WiFi.setSleep(false);
+  } else {
+    WiFi.disconnect();
+    delay(100);
+  }
+  WiFi.begin(ssid, pass);
+  if (fullReset && ap) startAP(autoAp);
+}
+
+// Back on Wi-Fi after an outage: sockets from before it are dead even if they still look open, so start fresh ones now.
+static void freshSockets() {
+  for (int i = 0; i < MAX_DEVICES; i++) {
+    ws[i].disconnect();
+    wsApi[i].disconnect();
+    Lock l;
+    dev[i].waiting = false; dev[i].nextAttempt = 0; dev[i].backoff = 0;
+  }
+  haPollNow = true;
+}
+
 static void netTask(void*) {
   for (int i = 0; i < MAX_DEVICES; i++)
   {
@@ -322,7 +355,7 @@ static void netTask(void*) {
 
   WiFi.persistent(false);
   WiFi.setSleep(false);
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);   // wifi_watch.h does it: the library gives up for good after some disconnects
 
   char ssid[33], pass[65], tz[48];
   { Lock l; strlcpy(ssid, cfg.ssid, 33); strlcpy(pass, cfg.pass, 65); strlcpy(tz, cfg.tz, 48); recalcStale(); }
@@ -332,7 +365,9 @@ static void netTask(void*) {
   historyBegin();
   layoutBegin();
 
-  uint32_t bootAt = millis(), staSince = 0, lastRtcWrite = 0;
+  wifiwatch::Watch watch;
+  wifiwatch::Quiet quiet;
+  uint32_t staSince = 0, lastRtcWrite = 0;
   bool ntpStarted = false;
   int slotDev = -1; uint32_t slotStart = 0, nextSlot = 0; bool slotSent = true;
 
@@ -345,12 +380,21 @@ static void netTask(void*) {
     if (apRequest) { apRequest = false; startAP(false); }
 
     bool up = WiFi.status() == WL_CONNECTED;
-    if (up && !staUp) { staSince = now; snprintf(ipText, sizeof ipText, "%s", WiFi.localIP().toString().c_str()); }
+    if (up && !staUp) {
+      staSince = now; snprintf(ipText, sizeof ipText, "%s", WiFi.localIP().toString().c_str());
+      if (watch.everUp()) { Serial.printf("[wifi: back after %lu s]\n", (unsigned long)(watch.downFor(now) / 1000)); NW("freshSockets"); freshSockets(); }
+    }
     staUp = up;
+    if (ssid[0]) {
+      wifiwatch::Action act = watch.tick(now, up, apActive && WiFi.softAPgetStationNum() > 0);
+      if (act != wifiwatch::NONE) { NW("wifiRejoin"); wifiRejoin(ssid, pass, act == wifiwatch::RESET); }
+      if (quiet.tick(now, up, answers)) { Serial.println("[wifi: connected but nothing answers, rejoining]"); WiFi.disconnect(); }   // the watch joins again 3 s later
+    }
     if (up) staRssi = WiFi.RSSI();
 
-    // No Wi-Fi 30 s after boot → open the setup hotspot alongside the station
-    if (ssid[0] && !up && !apActive && now - bootAt > 30000) startAP(true);
+    // No Wi-Fi: open the setup hotspot too, 30 s after power-on, or 5 min into an outage once it has worked (the hotspot
+    // shares the radio and slows the way back, and most outages are just the router restarting)
+    if (ssid[0] && !up && !apActive && watch.downFor(now) > (watch.everUp() ? 300000u : 30000u)) startAP(true);
     // Auto-opened hotspot closes once Wi-Fi has been up a minute and nobody is on it
     if (apActive && apAuto && up && now - staSince > 60000 && WiFi.softAPgetStationNum() == 0) stopAP();
 

@@ -30,6 +30,7 @@ static void haRing(int x, int y, const char* name, float v, float lo, float hi, 
   if (hasTgt) {                              // black tick at the target
     float a = (135 + 270 * hadash::ringFrac(tgt, lo, hi)) * 0.0174533f;
     float c = cosf(a), s = sinf(a);
+    RoundAt r(cx);
     cv.drawWideLine(cx + c * (ri - 3), cy + s * (ri - 3), cx + c * (ro + 3), cy + s * (ro + 3), 1.5f, C(0x000000));
   }
   text(fresh ? valTxt : "--", cx, cy, &fonts::FreeSansBold9pt7b, fresh ? COL_INK : COL_MUTE, middle_center);

@@ -249,7 +249,7 @@ static void apexDevice(int i) {
     if (pointlookup::apex::lookup(root, path[q], v)) { srcState[idx[q]].raw = v; srcState[idx[q]].valid = true; srcState[idx[q]].at = t; got++; }
     else srcState[idx[q]].valid = false;
   }
-  dev[i].lastReply = t; dev[i].everReplied = true;
+  dev[i].lastReply = t; dev[i].everReplied = true; answers++;
   strlcpy(dev[i].status, got ? "ok" : "no matching values", 40);
   delete bd;
 }
@@ -346,7 +346,7 @@ static void aquarinoDevice(int i) {
       srcState[idx[q]].raw = v; srcState[idx[q]].valid = true; srcState[idx[q]].at = t; got++;
     } else srcState[idx[q]].valid = false;
   }
-  if (answered) { dev[i].lastReply = t; dev[i].everReplied = true; strlcpy(dev[i].status, got ? "ok" : "no matching values", 40); }
+  if (answered) { dev[i].lastReply = t; dev[i].everReplied = true; answers++; strlcpy(dev[i].status, got ? "ok" : "no matching values", 40); }
   else strlcpy(dev[i].status, "no answer", 40);
   delete[] docs;
 }

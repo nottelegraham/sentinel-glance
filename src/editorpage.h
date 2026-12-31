@@ -119,7 +119,7 @@ table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-top:1px s
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
-const PROFS=[{k:"core2",n:"Core2 (320 x 240)",c:8,r:6},{k:"aitrip28",n:"AITRIP 2.8 inch (240 x 320)",c:6,r:8},{k:"crowpanel42",n:"CrowPanel 4.2 inch e-paper (400 x 300)",c:10,r:7}];
+const PROFS=[{k:"core2",n:"Core2 and 3.5 inch E32R35T",c:8,r:6},{k:"aitrip28",n:"AITRIP 2.8 inch (240 x 320)",c:6,r:8},{k:"crowpanel42",n:"CrowPanel 4.2 inch e-paper (400 x 300)",c:10,r:7}];
 const TYPES={number:"Number",dot:"Status dot",bar:"Bar",spark:"Graph",rings:"Rings",alarms:"Alarm summary",clock:"Clock",text:"Text"};
 const NEEDSRC={number:1,dot:1,bar:1,spark:1,rings:1};
 const QUICK=[

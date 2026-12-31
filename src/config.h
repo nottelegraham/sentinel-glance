@@ -289,7 +289,9 @@ inline void saveConfig(const Config& c) {
   p.end();
 }
 
-#if defined(BOARD_AITRIP) || defined(BOARD_EINK)
+#if defined(BOARD_E32R35T)
+inline int glowGpio(uint8_t) { return -1; }   // uses the LED on the board (updateGlow)
+#elif defined(BOARD_AITRIP) || defined(BOARD_EINK)
 inline int glowGpio(uint8_t) { return 21; }   // EXT IOs header pin IO21 (the module has no LED of its own)
 #else
 inline int glowGpio(uint8_t port) { return port == 1 ? 33 : port == 2 ? 25 : 32; }

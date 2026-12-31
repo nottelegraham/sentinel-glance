@@ -253,7 +253,7 @@ static void setupWeb() {
     JsonDocument d;
     {
       Lock l;
-#if defined(BOARD_AITRIP) || defined(BOARD_EINK)
+#if defined(BOARD_AITRIP) || defined(BOARD_EINK) || defined(BOARD_E32R35T)
       d["touch"]["n"] = M5.Touch.touches; d["touch"]["x"] = M5.Touch.lastRawX(); d["touch"]["y"] = M5.Touch.lastRawY();
 #endif
       JsonArray t = d["tiles"].to<JsonArray>();
